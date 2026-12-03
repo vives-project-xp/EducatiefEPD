@@ -165,8 +165,8 @@ class WorkGroupTests(TestCase):
 
         page = self.client.get(reverse("dossier:teacher_case", args=[self.case.id]))
         self.assertContains(page, "Groepsopdracht: werkgroepen")
-        self.assertContains(page, "Nog niet ingedeeld: Chloë")
-        self.assertContains(page, "Anna, Bram")
+        self.assertContains(page, "Nog niet ingedeeld: wg-chloe")
+        self.assertContains(page, "wg-anna, wg-bram")
         self.assertContains(page, "Niet ingedeeld in een werkgroep")
 
     def test_duplicate_group_names_are_refused(self):
@@ -229,7 +229,7 @@ class WorkGroupTests(TestCase):
         self.open_case(self.anna)
         response = self.open_case(self.bram)
         self.assertContains(response, "Groepsopdracht")
-        self.assertContains(response, "Anna, Bram")
+        self.assertContains(response, "wg-anna, wg-bram")
         student_case = StudentCase.objects.get(case=self.case)
         self.assertEqual(student_case.work_group, group)
         self.assertIsNone(student_case.student)
@@ -243,13 +243,13 @@ class WorkGroupTests(TestCase):
         self.client.force_login(self.bram)
         self.client.post(url, {"module": str(module.id), "action": "new"})
         registration = student_case.module_responses.get()
-        self.assertEqual((registration.created_by, registration.author_name), (self.bram, "Bram"))
+        self.assertEqual((registration.created_by, registration.author_name), (self.bram, "wg-bram"))
         self.assertTrue(student_case.contributions.filter(
             author=self.bram, action=Contribution.Action.CREATED,
         ).exists())
         self.client.force_login(self.anna)
         page = self.client.get(url, {"module": module.id, "weergave": "lijst"})
-        self.assertContains(page, "Door Bram")
+        self.assertContains(page, "Door wg-bram")
         home = self.client.get(reverse("dossier:home"))
         self.assertContains(home, "Groepsopdracht · Groep 1")
 
@@ -274,7 +274,7 @@ class WorkGroupTests(TestCase):
 
         self.client.force_login(self.teacher)
         page = self.client.get(reverse("dossier:teacher_student_case", args=[registration.student_case_id]))
-        self.assertContains(page, "Bram")
+        self.assertContains(page, "wg-bram")
         self.assertContains(page, "(niet meer in groep)")
 
     def test_student_of_other_group_cannot_save_registration(self):
@@ -294,7 +294,7 @@ class WorkGroupTests(TestCase):
 
         response = self.post_answer(self.bram, "<p>Versie Bram</p>", revision=0)
         self.assertEqual(response.status_code, 409)
-        self.assertContains(response, "Anna heeft dit antwoord intussen gewijzigd", status_code=409)
+        self.assertContains(response, "wg-anna heeft dit antwoord intussen gewijzigd", status_code=409)
         self.assertContains(response, "Versie Bram", status_code=409)
         submission.refresh_from_db()
         self.assertEqual(submission.answer, "<p>Versie Anna</p>")
@@ -342,7 +342,7 @@ class WorkGroupTests(TestCase):
             "versie": 0, "action": "save", "field_reden": "Bram typte dit",
         }
         response = self.client.post(url, data)
-        self.assertContains(response, "Anna heeft deze registratie intussen gewijzigd")
+        self.assertContains(response, "wg-anna heeft deze registratie intussen gewijzigd")
         self.assertContains(response, "Bram typte dit")
         registration.refresh_from_db()
         self.assertEqual(registration.data["reden"], "Anna")
@@ -384,10 +384,10 @@ class WorkGroupTests(TestCase):
         self.assertContains(page, "Bijdragen per groepslid")
         self.assertContains(page, "Groep 1")
         self.assertContains(page, "100%")
-        self.assertContains(page, "Bijdragen: <strong>Anna</strong> (+23)", html=False)
-        self.assertContains(page, "laatst gewijzigd door Anna")
+        self.assertContains(page, "Bijdragen: <strong>wg-anna</strong> (+23)", html=False)
+        self.assertContains(page, "laatst gewijzigd door wg-anna")
         overview = self.client.get(reverse("dossier:teacher_case", args=[self.case.id]))
-        self.assertContains(overview, "Anna, Bram")
+        self.assertContains(overview, "wg-anna, wg-bram")
 
         individual, _ = start_student_case(self.case, self.chloe)
         page = self.client.get(reverse("dossier:teacher_student_case", args=[individual.id]))

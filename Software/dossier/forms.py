@@ -1,4 +1,5 @@
 import json
+from uuid import uuid4
 
 from django import forms
 from django.utils.text import slugify
@@ -8,6 +9,7 @@ from django.core.exceptions import ValidationError
 from .matrix import blank, convert_base_values, empty_values, fingerprint, legacy_definition, normalize_definition
 from .widgets import PatientImageInput
 from .services import clean_html
+from .user_display import user_display_label
 
 from .models import (
     Assignment, Case, Education, FieldDefinition, LibraryField, LibraryTemplate,
@@ -40,16 +42,24 @@ class RichTextCleanMixin:
 class PatientForm(forms.ModelForm):
     class Meta:
         model = Patient
-        fields = ["name", "reference", "birth_date", "gender", "image"]
+        fields = ["name", "birth_date", "gender", "image"]
         labels = {
-            "name": "Naam patiënt", "reference": "Fictieve referentie",
-            "birth_date": "Geboortedatum", "gender": "Geslacht",
+            "name": "Naam patiënt", "birth_date": "Geboortedatum", "gender": "Geslacht",
             "image": "Patiëntafbeelding",
         }
         widgets = {
             "birth_date": forms.DateInput(attrs={"type": "date"}),
             "image": PatientImageInput(attrs={"accept": "image/*"}),
         }
+
+    def save(self, commit=True):
+        patient = super().save(commit=False)
+        if not patient.reference:
+            patient.reference = f"AUTO-{uuid4().hex}"
+        if commit:
+            patient.save()
+            self.save_m2m()
+        return patient
 
     def clean_image(self):
         upload = self.cleaned_data.get("image")
@@ -462,6 +472,10 @@ class EducationForm(forms.ModelForm):
 
 
 class TeachingGroupForm(forms.ModelForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["teacher"].label_from_instance = user_display_label
+
     class Meta:
         model = TeachingGroup
         fields = ["name", "education", "teacher"]

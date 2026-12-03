@@ -6,6 +6,7 @@ from django.db import models
 from django.utils import timezone
 
 from .function_types import FUNCTION_TYPE_CHOICES
+from .user_display import user_display_label
 
 class Education(models.Model):
     name = models.CharField(max_length=120, unique=True)
@@ -28,6 +29,7 @@ class Profile(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="epd_profile"
     )
     role = models.CharField(max_length=20, choices=Role.choices, default=Role.STUDENT)
+    oidc_username = models.CharField(max_length=255, blank=True)
     education = models.ForeignKey(
         Education, on_delete=models.SET_NULL, null=True, blank=True, related_name="profiles"
     )
@@ -184,9 +186,7 @@ class Case(models.Model):
 
 
 def user_display_name(user):
-    if user is None:
-        return "Onbekend"
-    return user.get_full_name().strip() or user.get_username()
+    return user_display_label(user) or "Onbekend"
 
 
 class WorkGroup(models.Model):
@@ -601,6 +601,7 @@ class StudentCase(models.Model):
     patient_name = models.CharField(max_length=120, blank=True)
     patient_reference = models.CharField(max_length=40, blank=True)
     patient_image = models.CharField(max_length=240, blank=True)
+    has_unseen_case_changes = models.BooleanField(default=False)
     started_at = models.DateTimeField(auto_now_add=True)
     submitted_at = models.DateTimeField(null=True, blank=True)
     reviewed_at = models.DateTimeField(null=True, blank=True)
@@ -822,7 +823,7 @@ class ModuleResponse(models.Model):
     @property
     def author_name(self):
         if self.created_by:
-            return self.created_by.get_full_name() or self.created_by.get_username()
+            return user_display_label(self.created_by)
         if self.student_case.work_group_id is not None:
             return "Groep"
         return "Onbekend"
@@ -879,7 +880,7 @@ class Contribution(models.Model):
         blank=True,
     )
     # Naam op het moment van de actie: blijft leesbaar als het account verdwijnt.
-    author_name = models.CharField(max_length=150, blank=True)
+    author_name = models.CharField(max_length=512, blank=True)
     kind = models.CharField(max_length=16, choices=Kind.choices)
     action = models.CharField(max_length=16, choices=Action.choices)
     module_response = models.ForeignKey(

@@ -9,7 +9,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
-from dossier.forms import LibraryDossierForm, PatientForm
+from dossier.forms import LibraryDossierForm
 from dossier.models import (
     Case, CaseFunctionSnapshot, Education, FunctionDefinition, LibraryDossier, LibraryTemplate,
     LibraryTemplateFunction, ManagedForm, ManagedQuestion, Patient, Profile,
@@ -156,8 +156,7 @@ class MergeRecoveryTests(TestCase):
         response = self.client.post(reverse("dossier:teacher_case_delete", args=[case.pk]))
         self.assertEqual(response.status_code, 302)
         self.assertFalse(Patient.objects.filter(pk=patient.pk).exists())
-        form = PatientForm(data={"name": "Nieuw fictief", "reference": "MERGE-DELETE", "gender": "unknown"})
-        self.assertTrue(form.is_valid(), form.errors)
+        Patient.objects.create(name="Nieuw fictief", reference="MERGE-DELETE")
 
     def test_library_filters_have_independent_querysets(self):
         LibraryDossier.objects.create(title="Intakebundel", education=self.education)

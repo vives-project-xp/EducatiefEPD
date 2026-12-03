@@ -436,13 +436,18 @@ class MatrixWorkflowTests(TestCase):
         self.assertEqual(self.client.post(url, self.edit_data(field, definition)).status_code, 302)
         self.module.refresh_from_db(); field.refresh_from_db()
         self.assertEqual(self.module.base_data["sheet"]["cells"]["r0"]["c0"], "0012")
+        # Een lopend studentdossier van een gepubliceerde casus volgt de
+        # geslaagde wijziging meteen; de geweigerde wijziging hieronder niet.
+        self.response.refresh_from_db()
+        student_schema = self.response.schema
+        self.assertEqual(student_schema[0]["matrix_definition"], field.matrix_definition)
         definition["rows"].pop()
         result = self.client.post(url, self.edit_data(field, definition))
         self.assertContains(result, "voorinvulling verwijderen")
         field.refresh_from_db(); self.module.refresh_from_db(); self.response.refresh_from_db()
         self.assertEqual(len(field.matrix_definition["rows"]), 2)
         self.assertEqual(self.module.base_data["sheet"]["cells"]["r0"]["c0"], "0012")
-        self.assertEqual(self.response.schema[0]["matrix_definition"], sheet())
+        self.assertEqual(self.response.schema, student_schema)
 
     def test_schema_validation_errors_keep_submitted_definition(self):
         invalid = sheet(); invalid["cells"]["r0"]["c1"]["default"] = "geen getal"

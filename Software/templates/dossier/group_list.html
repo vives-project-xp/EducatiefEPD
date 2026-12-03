@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load epd_filters %}
 {% block title %}Lesgroepen | Educatief EPD{% endblock %}
 {% block content %}
 <main class="teacher-shell">
@@ -16,7 +17,7 @@
     {% for group in groups %}
       <a class="teacher-row" href="{% url 'dossier:group_detail' group.id %}">
         <div>
-          <strong>{{ group.name }}</strong><span>{{ group.education.name }} · {{ group.teacher.get_full_name|default:group.teacher.username }}</span>
+          <strong>{{ group.name }}</strong><span>{{ group.education.name }} · {{ group.teacher|user_display_label }}</span>
         </div>
         <span>{{ group.members.count }} studenten</span>
       </a>

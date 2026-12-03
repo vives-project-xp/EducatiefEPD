@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load epd_filters %}
 {% block title %}{{ case.title }} | Docent{% endblock %}
 {% block content %}
 <main class="teacher-shell">
@@ -6,7 +7,7 @@
     <div>
       <p class="eyebrow">{{ case.course }}</p>
       <h1>{{ case.title }}</h1>
-      <p>{{ case.patient.name }} · {{ case.patient.reference }}</p>
+      <p>{{ case.patient.name }}</p>
     </div>
     <div class="header-actions"><span class="state status-{{ case.status }}">{{ case.get_status_display }}</span>
       <a class="outline" href="{% url 'dossier:teacher_case_edit' case.id %}">Patiënt aanpassen</a>
@@ -33,6 +34,11 @@
     </form>
     {% endif %}
     </div>
+    {% if case.status == 'published' %}
+      <p class="live-changes-note">
+        Gepubliceerd: wat je hier bewaart, is meteen zichtbaar voor studenten{% if live_version_count %} ({{ live_version_count }} {% if live_version_count == 1 %}studentversie wordt{% else %}studentversies worden{% endif %} bijgewerkt){% endif %}.{% if locked_version_count %} {{ locked_version_count }} ingediende {% if locked_version_count == 1 %}versie blijft{% else %}versies blijven{% endif %} ongewijzigd.{% endif %}
+      </p>
+    {% endif %}
   </div>
   <section class="editor-section">
     <div class="section-heading">
@@ -84,7 +90,7 @@
         <button class="primary button">Werkgroep aanmaken</button>
       </form>
       {% if unassigned_students %}
-        <p class="muted">Nog niet ingedeeld: {% for student in unassigned_students %}{{ student.get_full_name|default:student.username }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+        <p class="muted">Nog niet ingedeeld: {% for student in unassigned_students %}{{ student|user_display_label }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
       {% endif %}
       <div class="work-group-list">
         {% for group in work_groups %}
@@ -112,13 +118,13 @@
             <ul class="work-group-members">
               {% for member in group.members %}
                 <li>
-                  <span>{{ member.get_full_name|default:member.username }}</span>
+                  <span>{{ member|user_display_label }}</span>
                   <form method="post" action="{% url 'dossier:teacher_case_work_groups' case.id %}">
                     {% csrf_token %}
                     <input type="hidden" name="action" value="remove_member">
                     <input type="hidden" name="group_id" value="{{ group.id }}">
                     <input type="hidden" name="student_id" value="{{ member.id }}">
-                    <button class="text-button danger" aria-label="{{ member.get_full_name|default:member.username }} uit {{ group.name }} halen">Uit groep</button>
+                    <button class="text-button danger" aria-label="{{ member|user_display_label }} uit {{ group.name }} halen">Uit groep</button>
                   </form>
                 </li>
               {% empty %}
@@ -134,7 +140,7 @@
                 <select id="work_group_add_{{ group.id }}" name="student_id" required>
                   <option value="">Student toevoegen…</option>
                   {% for student in unassigned_students %}
-                    <option value="{{ student.id }}">{{ student.get_full_name|default:student.username }}</option>
+                    <option value="{{ student.id }}">{{ student|user_display_label }}</option>
                   {% endfor %}
                 </select>
                 <button class="outline button">Toevoegen</button>
