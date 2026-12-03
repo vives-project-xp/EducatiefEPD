@@ -465,40 +465,15 @@ class LibraryFieldForm(FieldConfigurationForm):
 
 
 class ReviewForm(forms.Form):
-    # Lege eerste keuze: een beoordeling moet bewust gekozen worden, zodat
-    # niemand per ongeluk "Goedgekeurd" bewaart.
+    field_order = ["feedback", "status"]
+
     status = forms.ChoiceField(
         label="Beoordeling",
-        choices=[
-            ("", "— Kies beoordeling —"),
-            ("approved", "Goedgekeurd"),
-            ("resubmit", "Opnieuw inleveren"),
-        ],
-        error_messages={"required": "Kies een beoordeling."},
+        choices=[("approved", "Goedgekeurd"), ("resubmit", "Opnieuw inleveren")],
     )
 
     def clean_feedback(self):
         return clean_html(self.cleaned_data.get("feedback") or "")
     feedback = forms.CharField(
         label="Feedback", required=False, widget=forms.Textarea(attrs={"rows": 3, "class": "js-tinymce"})
-    )
-
-
-class ModuleFeedbackForm(forms.Form):
-    feedback = forms.CharField(
-        label="Feedback bij deze registratie",
-        required=False,
-        widget=forms.Textarea(attrs={"rows": 3, "class": "js-tinymce"}),
-    )
-    revision_requested = forms.BooleanField(
-        label="Student moet deze registratie aanpassen",
-        required=False,
-    )
-
-
-class FinalFeedbackForm(forms.Form):
-    final_feedback = forms.CharField(
-        label="Algemene feedback",
-        required=False,
-        widget=forms.Textarea(attrs={"rows": 4, "class": "js-tinymce"}),
     )

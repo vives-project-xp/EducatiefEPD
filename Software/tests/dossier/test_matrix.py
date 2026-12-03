@@ -215,18 +215,7 @@ class MatrixWorkflowTests(TestCase):
     def test_both_editors_save_matrix_other_fields_and_observation_together(self):
         for user, url, record, attribute in [(self.student, self.url, self.response, "data"), (self.teacher, self.base_url, self.module, "base_data")]:
             self.client.force_login(user)
-            result = self.client.post(url, self.post_data())
-            self.assertEqual(result.status_code, 302)
-            result = self.client.post(
-                url,
-                {
-                    "module": self.response.pk,
-                    "action": "add_observation:obs",
-                    "observation_timestamp_obs": "2026-10-15T12:00",
-                    "observation_value_obs": "Controle",
-                    "observation_note_obs": "Notitie",
-                },
-            )
+            result = self.client.post(url, self.post_data(action="add_observation:obs", observation_timestamp_obs="2026-10-15T12:00", observation_value_obs="Controle", observation_note_obs="Notitie"))
             self.assertEqual(result.status_code, 302)
             record.refresh_from_db(); data = getattr(record, attribute)
             self.assertEqual(data["sheet"]["cells"]["r0"]["c1"], "36.75")
@@ -380,20 +369,9 @@ class MatrixWorkflowTests(TestCase):
     def test_empty_required_flexible_matrix_can_be_prefilled_and_published(self):
         self.client.force_login(self.teacher)
         result = self.client.post(self.base_url, self.post_data(empty_values()), follow=True)
-        self.assertContains(
-            result,
-            "Kies in de casus of studentversies de nieuwe voorinvulling krijgen.",
-        )
-        self.assertContains(result, "Voorinvulling aangepast")
+        self.assertContains(result, "Voorinvullen is optioneel.")
         self.module.refresh_from_db()
         self.assertEqual(self.module.base_data["sheet"]["cells"]["r0"]["c1"], "")
-        self.client.post(
-            reverse(
-                "dossier:teacher_published_module_resolve",
-                args=[self.case.pk, self.module.pk],
-            ),
-            {"action": "sync_students"},
-        )
         self.case.move_to_draft()
         self.case.save()
         result = self.client.post(
