@@ -56,6 +56,7 @@ from .models import (
     AssignmentReview,
     AssignmentSubmission,
     Case,
+    Contribution,
     Education,
     FieldDefinition,
     LibraryDossier,
@@ -71,6 +72,9 @@ from .models import (
     Profile,
     StudentCase,
     TeachingGroup,
+    WorkGroup,
+    WorkGroupMember,
+    user_display_name,
 )
 from .services import (
     audit,
@@ -100,6 +104,17 @@ from .services import (
     STUDENT_BASE_DATA_HANDLED_VERSION,
     STUDENT_BASE_DATA_APPROVED_VERSION,
     STUDENT_BASE_DATA_APPLIED_VERSION,
+)
+from .workgroups import (
+    NotInWorkGroup,
+    accessible_student_case_q,
+    contribution_overview,
+    is_conflict,
+    membership_for,
+    record_answer_change,
+    record_contribution,
+    record_registration_change,
+    start_group_case,
 )
 
 logger = logging.getLogger(__name__)
@@ -190,10 +205,27 @@ def get_student_case(request, case_id):
     existing = StudentCase.objects.filter(case=case, student=request.user).first()
     if not existing and case.status != Case.Status.PUBLISHED:
         raise PermissionDenied
+    if case.is_group_work and not existing:
+        # Een eerder gestarte individuele versie blijft gewoon bruikbaar; anders
+        # werkt de student in de gedeelde versie van zijn werkgroep.
+        membership = membership_for(case, request.user)
+        if membership is None:
+            raise NotInWorkGroup
+        student_case, created = start_group_case(case, membership.work_group)
+        if created:
+            audit(
+                request, "student_case.started", student_case,
+                case_id=case.id, work_group_id=membership.work_group_id,
+            )
+        return case, student_case
     student_case, created = start_student_case(case, request.user)
     if created:
         audit(request, "student_case.started", student_case, case_id=case.id)
     return case, student_case
+
+
+def render_not_in_work_group(request, case):
+    return render(request, "dossier/work_group_pending.html", {"case": case}, status=403)
 
 
 def epd_login(request):
@@ -250,14 +282,29 @@ def home(request):
         .distinct()
         .order_by("-created_at", "-pk")
     )
-    instances = {
-        item.case_id: item
-        for item in StudentCase.objects.filter(student=request.user, case__in=cases).prefetch_related(
-            "assignment_submissions"
-        )
+    memberships = {
+        membership.case_id: membership.work_group
+        for membership in WorkGroupMember.objects.filter(
+            student=request.user, case__in=cases
+        ).select_related("work_group").prefetch_related("work_group__memberships__student")
     }
+    instances = {}
+    for item in StudentCase.objects.filter(
+        Q(student=request.user) | Q(work_group__in=list(memberships.values())), case__in=cases,
+    ).prefetch_related("assignment_submissions"):
+        # Een eigen (eerder gestarte) individuele versie gaat voor.
+        if item.student_id is not None or item.case_id not in instances:
+            instances[item.case_id] = item
     for case in cases:
         case.student_instance = instances.get(case.id)
+        case.work_group = (
+            memberships.get(case.id)
+            if case.is_group_work and (case.student_instance is None or case.student_instance.is_group)
+            else None
+        )
+        case.awaiting_work_group = (
+            case.is_group_work and case.student_instance is None and case.work_group is None
+        )
         case.display_assignments = (
             list(case.student_instance.assignment_submissions.all())
             if case.student_instance else list(case.assignments.all())
@@ -269,21 +316,45 @@ def home(request):
 def case_detail(request, case_id):
     if is_teacher(request.user):
         return redirect("dossier:teacher_case", case_id=case_id)
-    case, student_case = get_student_case(request, case_id)
-    assignments = list(student_case.assignment_submissions.prefetch_related("reviews"))
+    try:
+        case, student_case = get_student_case(request, case_id)
+    except NotInWorkGroup:
+        return render_not_in_work_group(request, get_object_or_404(Case, id=case_id))
+    if request.method == "POST":
+        # Groepsleden kunnen tegelijk werken: vergrendel de studentversie zodat
+        # de revisiecontrole hieronder betrouwbaar is.
+        student_case = StudentCase.objects.select_for_update().get(pk=student_case.pk)
+    assignments = list(
+        student_case.assignment_submissions.select_related("updated_by").prefetch_related("reviews")
+    )
     selected_id = request.POST.get("assignment") or request.GET.get("assignment")
     selected = next((item for item in assignments if str(item.id) == selected_id), None)
+    conflict_answer = None
 
     if request.method == "POST" and selected:
+        posted_answer = clean_html(request.POST.get("answer", "").strip())
         if student_case.locked or selected.status in {
             AssignmentSubmission.Status.SUBMITTED, AssignmentSubmission.Status.APPROVED
         }:
             messages.error(request, "Dit dossier is ingediend en kan niet meer worden gewijzigd.")
+        elif is_conflict(selected, request.POST.get("revision"), request.user):
+            # Niet stil overschrijven: toon de nieuwste versie en de eigen tekst.
+            conflict_answer = posted_answer
+            messages.error(
+                request,
+                f"{selected.updated_by_name} heeft dit antwoord intussen gewijzigd. "
+                "Je tekst is niet bewaard: je vindt hem onder het antwoordveld. "
+                "Voeg hem samen met de nieuwste versie en bewaar opnieuw.",
+            )
         else:
-            selected.answer = clean_html(request.POST.get("answer", "").strip())
-            if request.POST.get("action") == "submit":
+            old_answer = selected.answer
+            selected.answer = posted_answer
+            answer_changed = selected.answer != old_answer
+            submitting = request.POST.get("action") == "submit"
+            if submitting:
                 if not selected.answer:
                     messages.error(request, "Vul eerst een antwoord in.")
+                    submitting = False
                 else:
                     selected.status = AssignmentSubmission.Status.SUBMITTED
                     selected.submitted_at = timezone.now()
@@ -292,9 +363,21 @@ def case_detail(request, case_id):
                 if selected.status == AssignmentSubmission.Status.RESUBMIT:
                     selected.status = AssignmentSubmission.Status.TODO
                 messages.success(request, "Je antwoord is bewaard.")
+            if answer_changed:
+                selected.updated_by = request.user
+                selected.revision += 1
             selected.save()
+            if answer_changed:
+                record_answer_change(selected, request.user, old_answer)
+            if submitting:
+                record_contribution(
+                    student_case, request.user, kind=Contribution.Kind.ASSIGNMENT,
+                    action=Contribution.Action.SUBMITTED, submission=selected,
+                    title=selected.title,
+                )
             audit(request, "assignment.updated", selected, status=selected.status)
-        return redirect(f"{request.path}?assignment={selected.id}")
+        if conflict_answer is None:
+            return redirect(f"{request.path}?assignment={selected.id}")
 
     if selected:
         attach_review_history(selected)
@@ -318,7 +401,8 @@ def case_detail(request, case_id):
         "selected": selected, "submission": selected,
         "previous_assignment": previous_assignment, "next_assignment": next_assignment,
         "revision_modules": revision_modules,
-    })
+        "conflict_answer": conflict_answer,
+    }, status=409 if conflict_answer is not None else 200)
 
 
 def prepare_schema_fields(schema, data, *, errors=None, pending_observations=None, edit_readonly=False):
@@ -679,11 +763,25 @@ def save_form(request):
         return JsonResponse({"message": "Bewaard."})
 
     response = get_object_or_404(
-        ModuleResponse.objects.select_related("student_case", "module"),
+        ModuleResponse.objects.filter(
+            student_case__in=StudentCase.objects.filter(accessible_student_case_q(request.user))
+        ),
         pk=module_id,
-        student_case__student=request.user,
     )
-    student_case = response.student_case
+    # Vergrendel de studentversie (zoals bij de dossierpagina) en lees daarna
+    # de actuele registratie, zodat gelijktijdige groepsopslag niet botst.
+    student_case = StudentCase.objects.select_for_update().get(pk=response.student_case_id)
+    response = ModuleResponse.objects.select_related("module", "updated_by").get(pk=response.pk)
+    response.student_case = student_case
+    if is_conflict(response, payload.get("revision"), request.user) and not payload.get("force"):
+        return JsonResponse({
+            "error": (
+                f"{response.updated_by_name} heeft deze registratie intussen gewijzigd. "
+                "Je wijzigingen zijn nog niet bewaard."
+            ),
+            "conflict": True,
+            "revision": response.revision,
+        }, status=409)
     if student_case.locked:
         return JsonResponse({"error": "Dit dossier is ingediend en kan niet meer worden gewijzigd."}, status=403)
     if response.status == ModuleResponse.Status.PUBLISHED:
@@ -707,10 +805,17 @@ def save_form(request):
             data["_functions"] = function_data
         elif "_functions" in data:
             data.pop("_functions")
+    old_data = response.data
     response.data = data
-    response.save(update_fields=["data", "updated_at"])
+    update_fields = ["data", "updated_at"]
+    if data != old_data:
+        response.updated_by = request.user
+        response.revision += 1
+        update_fields += ["updated_by", "revision"]
+    response.save(update_fields=update_fields)
+    record_registration_change(response, request.user, old_data)
     audit(request, "module_response.updated", response)
-    return JsonResponse({"message": "Bewaard."})
+    return JsonResponse({"message": "Bewaard.", "revision": response.revision})
 
 def format_observation_timestamp(value):
     if not value:
@@ -946,7 +1051,10 @@ class _ModuleEntry:
 def dossier(request, case_id):
     if is_teacher(request.user):
         return redirect("dossier:teacher_case", case_id=case_id)
-    case, student_case = get_student_case(request, case_id)
+    try:
+        case, student_case = get_student_case(request, case_id)
+    except NotInWorkGroup:
+        return render_not_in_work_group(request, get_object_or_404(Case, id=case_id))
     if request.method == "POST":
         student_case = StudentCase.objects.select_for_update().get(pk=student_case.pk)
     else:
@@ -955,7 +1063,7 @@ def dossier(request, case_id):
     query = request.GET.get("q", "").strip()
 
     responses = list(
-        student_case.module_responses.select_related("module", "created_by")
+        student_case.module_responses.select_related("module", "created_by", "updated_by")
         .prefetch_related("module__fields", "module__function_snapshots")
         .order_by("module_id", "created_at", "id")
     )
@@ -1059,6 +1167,11 @@ def dossier(request, case_id):
                 messages.error(request, "Voor dit onderdeel kan geen nieuwe registratie aangemaakt worden.")
                 return entry_redirect(selected, None, "lijst")
             registration = new_registration(student_case, selected.module, author=request.user)
+            record_contribution(
+                student_case, request.user, kind=Contribution.Kind.REGISTRATION,
+                action=Contribution.Action.CREATED, response=registration,
+                title=registration.title,
+            )
             audit(request, "module_response.created", registration)
             messages.success(request, "Nieuwe registratie aangemaakt.")
             return entry_redirect(selected, registration)
@@ -1074,6 +1187,10 @@ def dossier(request, case_id):
                 messages.error(request, "Een gepubliceerde registratie kan niet worden verwijderd. Zet haar eerst terug naar concept.")
                 return entry_redirect(selected, target)
             audit(request, "module_response.deleted", target)
+            record_contribution(
+                student_case, request.user, kind=Contribution.Kind.REGISTRATION,
+                action=Contribution.Action.DELETED, title=target.title,
+            )
             target.delete()
             messages.success(request, "Registratie verwijderd.")
             remaining = [item for item in selected.registrations if item.pk != target.pk]
@@ -1090,6 +1207,10 @@ def dossier(request, case_id):
                 return entry_redirect(selected, target)
             target.status = ModuleResponse.Status.CONCEPT
             target.save(update_fields=["status", "updated_at"])
+            record_contribution(
+                student_case, request.user, kind=Contribution.Kind.REGISTRATION,
+                action=Contribution.Action.UNPUBLISHED, response=target, title=target.title,
+            )
             audit(request, "module_response.unpublished", target)
             messages.success(request, "Registratie teruggezet naar concept. Je kunt haar opnieuw bewerken.")
             return entry_redirect(selected, target, "lijst")
@@ -1103,12 +1224,17 @@ def dossier(request, case_id):
                 return entry_redirect(selected, target, "lijst")
             target.status = ModuleResponse.Status.PUBLISHED
             target.save(update_fields=["status", "updated_at"])
+            record_contribution(
+                student_case, request.user, kind=Contribution.Kind.REGISTRATION,
+                action=Contribution.Action.PUBLISHED, response=target, title=target.title,
+            )
             audit(request, "module_response.published", target)
             messages.success(request, "Registratie gepubliceerd. Een gepubliceerde registratie kun je niet meer bewerken.")
             return entry_redirect(selected, target, "lijst")
         if is_published:
             messages.error(request, "Deze registratie is gepubliceerd en kan niet meer worden bewerkt. Zet haar eerst terug naar concept.")
             return entry_redirect(selected, target)
+        conflict = is_conflict(target, request.POST.get("versie"), request.user)
 
         observation_key = action.split(":", 1)[1] if action.startswith("add_observation:") else None
         function_observation_keys = {
@@ -1138,18 +1264,31 @@ def dossier(request, case_id):
             require_complete=False,
         )
         missing.extend(function_missing)
-        if not missing and data is not None and function_data is not None:
+        valid = not missing and data is not None and function_data is not None
+        if valid and not conflict:
             data = function_data
+            old_data = target.data
             target.data = data
+            update_fields = ["data", "updated_at"]
+            if data != old_data:
+                target.updated_by = request.user
+                target.revision += 1
+                update_fields += ["updated_by", "revision"]
             if action == "publish":
                 target.status = ModuleResponse.Status.PUBLISHED
-                target.save(update_fields=["data", "status", "updated_at"])
+                target.save(update_fields=update_fields + ["status"])
+                record_registration_change(target, request.user, old_data)
+                record_contribution(
+                    student_case, request.user, kind=Contribution.Kind.REGISTRATION,
+                    action=Contribution.Action.PUBLISHED, response=target, title=target.title,
+                )
                 messages.success(request, "Registratie gepubliceerd. Een gepubliceerde registratie kun je niet meer bewerken.")
                 audit(request, "module_response.published", target, observations_added=(
                     len(form_result.added_observations) if form_result else 0
                 ))
             else:
-                target.save(update_fields=["data", "updated_at"])
+                target.save(update_fields=update_fields)
+                record_registration_change(target, request.user, old_data)
                 added_observations = bool(form_result and form_result.added_observations)
                 messages.success(
                     request,
@@ -1161,10 +1300,19 @@ def dossier(request, case_id):
             return entry_redirect(
                 selected, target, "invoer", selected_function_id, active_form_key
             )
-        messages.error(
-            request,
-            f"Controleer deze velden: {', '.join(missing)}. Je wijzigingen zijn nog niet bewaard.",
-        )
+        if valid:
+            # Een ander groepslid bewaarde intussen: niet stil overschrijven.
+            messages.error(
+                request,
+                f"{target.updated_by_name} heeft deze registratie intussen gewijzigd. "
+                "Je wijzigingen zijn niet bewaard. Controleer je invoer tegen de nieuwste "
+                "versie en bewaar opnieuw om ze toch op te slaan.",
+            )
+        else:
+            messages.error(
+                request,
+                f"Controleer deze velden: {', '.join(missing)}. Je wijzigingen zijn nog niet bewaard.",
+            )
         view_mode = "invoer"
         registrations = selected.registrations
         failed_form = form_result
@@ -1231,7 +1379,10 @@ def submit_student_case(request, case_id):
     require_post(request)
     if is_teacher(request.user):
         raise PermissionDenied
-    _, student_case = get_student_case(request, case_id)
+    try:
+        _, student_case = get_student_case(request, case_id)
+    except NotInWorkGroup:
+        raise PermissionDenied
     student_case = StudentCase.objects.select_for_update().get(pk=student_case.pk)
     if student_case.locked:
         raise PermissionDenied
@@ -1275,8 +1426,16 @@ def submit_student_case(request, case_id):
     student_case.save(update_fields=["status", "submitted_at", "updated_at"])
     # Gevraagde aanpassingen zijn met deze nieuwe indiening afgehandeld.
     student_case.module_responses.filter(revision_requested=True).update(revision_requested=False)
+    record_contribution(
+        student_case, request.user, kind=Contribution.Kind.CASE,
+        action=Contribution.Action.SUBMITTED, title=student_case.case_title,
+    )
     audit(request, "student_case.submitted", student_case)
-    messages.success(request, "Je volledige dossier is ingediend.")
+    messages.success(
+        request,
+        "Het groepsdossier is ingediend namens de hele groep."
+        if student_case.is_group else "Je volledige dossier is ingediend.",
+    )
     return redirect("dossier:case_detail", case_id=case_id)
 
 
@@ -1380,31 +1539,64 @@ def library_function_changes(module):
     return added, removed
 
 
+def case_students(case):
+    """Studenten met toegang tot de casus via de gekoppelde lesgroepen."""
+    return get_user_model().objects.filter(
+        epd_profile__role=Profile.Role.STUDENT,
+        epd_teaching_groups__cases=case,
+    ).distinct().order_by("first_name", "last_name", "username")
+
+
+def case_progress_rows(case):
+    """Rijen voor "Studentenversies": één rij per werkgroep en per student die
+    individueel werkt, plus de werkgroepen en niet-ingedeelde studenten."""
+    student_cases = list(case.student_cases.select_related("student", "work_group"))
+    individual_cases = {item.student_id: item for item in student_cases if item.student_id}
+    group_cases = {item.work_group_id: item for item in student_cases if item.work_group_id}
+    work_groups = list(
+        case.work_groups.prefetch_related("memberships__student")
+    )
+    grouped_student_ids = set()
+    for group in work_groups:
+        group.started_case = group_cases.get(group.id)
+        grouped_student_ids.update(member.id for member in group.members)
+    students = list(case_students(case))
+
+    def row(label, student_case, *, members="", waiting="Nog niet gestart"):
+        return {
+            "label": label,
+            "members": members,
+            "student_case": student_case,
+            "status": student_case.get_status_display() if student_case else waiting,
+            "progress": student_case.progress if student_case else 0,
+        }
+
+    rows = []
+    if case.is_group_work or group_cases:
+        for group in work_groups:
+            if case.is_group_work or group.started_case:
+                rows.append(row(group.name, group.started_case, members=group.member_names))
+    unassigned = []
+    for student in students:
+        individual = individual_cases.get(student.id)
+        if individual is None and case.is_group_work:
+            if student.id not in grouped_student_ids:
+                unassigned.append(student)
+                rows.append(row(
+                    user_display_name(student), None, waiting="Niet ingedeeld in een werkgroep",
+                ))
+            continue
+        if individual is None and student.id in grouped_student_ids and group_cases:
+            continue
+        rows.append(row(user_display_name(student), individual))
+    return rows, work_groups, unassigned
+
+
 @login_required
 def teacher_case(request, case_id):
     require_teacher(request.user)
     case = editable_case(request.user, case_id)
-    student_cases = {
-        item.student_id: item
-        for item in case.student_cases.select_related("student").all()
-    }
-    students = get_user_model().objects.filter(
-        epd_profile__role=Profile.Role.STUDENT,
-        epd_teaching_groups__cases=case,
-    ).distinct().order_by("first_name", "last_name", "username")
-    student_rows = []
-    for student in students:
-        student_case = student_cases.get(student.id)
-        student_rows.append({
-            "student": student,
-            "student_case": student_case,
-            "status": (
-                student_case.get_status_display()
-                if student_case
-                else "Nog niet gestart"
-            ),
-            "progress": student_case.progress if student_case else 0,
-        })
+    student_rows, work_groups, unassigned_students = case_progress_rows(case)
     groups = TeachingGroup.objects.filter(education=case.education)
     if not is_admin(request.user):
         groups = groups.filter(teacher=request.user)
@@ -1486,6 +1678,8 @@ def teacher_case(request, case_id):
 
     return render(request, "dossier/teacher_case.html", {
         "case": case, "students": student_rows,
+        "work_groups": work_groups, "unassigned_students": unassigned_students,
+        "group_case_count": sum(1 for group in work_groups if group.started_case),
         "available_groups": groups, "available_templates": templates,
         "available_dossiers": dossiers,
         "module_changes": module_changes,
@@ -1660,6 +1854,125 @@ def teacher_case_groups(request, case_id):
         case.allowed_groups.set(list(groups) + list(case.allowed_groups.exclude(teacher=request.user)))
     audit(request, "case.groups_changed", case)
     return redirect("dossier:teacher_case", case_id=case.id)
+
+
+@login_required
+@require_POST
+@transaction.atomic
+def teacher_case_work_groups(request, case_id):
+    """Werkvorm en werkgroepen van één casus beheren (docent of beheerder)."""
+    require_teacher(request.user)
+    case = editable_case(request.user, case_id)
+    case = Case.objects.select_for_update().get(pk=case.pk)
+    action = request.POST.get("action", "")
+    back = redirect(f"{reverse('dossier:teacher_case', args=[case.id])}#werkgroepen")
+
+    def posted_group():
+        group_id = request.POST.get("group_id", "")
+        if not group_id.isdecimal():
+            raise PermissionDenied
+        return get_object_or_404(case.work_groups, id=group_id)
+
+    def posted_name():
+        return " ".join(request.POST.get("name", "").split())[:120]
+
+    if action == "set_mode":
+        mode = request.POST.get("work_mode")
+        if mode not in Case.WorkMode.values:
+            raise PermissionDenied
+        if mode == Case.WorkMode.INDIVIDUAL and case.student_cases.filter(work_group__isnull=False).exists():
+            messages.error(
+                request,
+                "Er zijn al groepsdossiers gestart. De casus kan daarom niet terug naar individueel werk.",
+            )
+            return back
+        case.work_mode = mode
+        case.save(update_fields=["work_mode", "updated_at"])
+        audit(request, "case.work_mode_changed", case, work_mode=mode)
+        if mode == Case.WorkMode.GROUP:
+            started = case.student_cases.filter(student__isnull=False).count()
+            messages.success(
+                request,
+                "De casus is nu een groepsopdracht. Maak werkgroepen en deel studenten in."
+                + (
+                    f" {started} student(en) begon(nen) al individueel en werken zo verder."
+                    if started else ""
+                ),
+            )
+        else:
+            messages.success(request, "De casus is nu een individuele opdracht.")
+        return back
+
+    if not case.is_group_work:
+        messages.error(request, "Zet de casus eerst op werken in groep.")
+        return back
+
+    if action == "create":
+        name = posted_name()
+        if not name:
+            messages.error(request, "Geef de werkgroep een naam.")
+        elif case.work_groups.filter(name__iexact=name).exists():
+            messages.error(request, f"Er bestaat al een werkgroep '{name}' in deze casus.")
+        else:
+            group = WorkGroup.objects.create(case=case, name=name, created_by=request.user)
+            audit(request, "work_group.created", group, case_id=case.id)
+            messages.success(request, f"Werkgroep '{name}' aangemaakt.")
+        return back
+
+    group = posted_group()
+    if action == "rename":
+        name = posted_name()
+        if not name:
+            messages.error(request, "Geef de werkgroep een naam.")
+        elif case.work_groups.filter(name__iexact=name).exclude(id=group.id).exists():
+            messages.error(request, f"Er bestaat al een werkgroep '{name}' in deze casus.")
+        else:
+            group.name = name
+            group.save(update_fields=["name"])
+            audit(request, "work_group.renamed", group, name=name)
+            messages.success(request, "Werkgroep hernoemd.")
+        return back
+    if action == "delete":
+        if StudentCase.objects.filter(work_group=group).exists():
+            messages.error(
+                request,
+                "Deze werkgroep heeft al een groepsdossier en kan niet verwijderd worden. "
+                "Je kunt wel leden verplaatsen of de groep hernoemen.",
+            )
+            return back
+        audit(request, "work_group.deleted", group, name=group.name, case_id=case.id)
+        group.delete()
+        messages.success(request, "Werkgroep verwijderd.")
+        return back
+    if action in {"add_member", "remove_member"}:
+        student_id = request.POST.get("student_id", "")
+        if not student_id.isdecimal():
+            raise PermissionDenied
+        if action == "remove_member":
+            membership = get_object_or_404(group.memberships, student_id=student_id)
+            name = user_display_name(membership.student)
+            membership.delete()
+            audit(request, "work_group.member_removed", group, student_id=int(student_id))
+            messages.success(
+                request,
+                f"{name} is uit '{group.name}' gehaald. Wat {name} al invulde blijft zichtbaar in het groepsdossier.",
+            )
+            return back
+        student = get_object_or_404(case_students(case), id=student_id)
+        name = user_display_name(student)
+        if case.student_cases.filter(student=student).exists():
+            messages.error(
+                request,
+                f"{name} is al individueel aan deze casus begonnen en kan niet in een werkgroep.",
+            )
+        elif WorkGroupMember.objects.filter(case=case, student=student).exists():
+            messages.error(request, f"{name} zit al in een werkgroep van deze casus.")
+        else:
+            WorkGroupMember.objects.create(work_group=group, case=case, student=student)
+            audit(request, "work_group.member_added", group, student_id=student.id)
+            messages.success(request, f"{name} toegevoegd aan '{group.name}'.")
+        return back
+    raise PermissionDenied
 
 
 @login_required
@@ -2188,16 +2501,21 @@ def teacher_module_field_delete(request, case_id, module_id, field_id):
 def _student_case_for_teacher(request, student_case_id):
     require_teacher(request.user)
     student_case = get_object_or_404(
-        StudentCase.objects.select_related("case", "student", "final_feedback_by").prefetch_related(
+        StudentCase.objects.select_related(
+            "case", "student", "work_group", "final_feedback_by"
+        ).prefetch_related(
+            "work_group__memberships__student",
             Prefetch(
                 "assignment_submissions",
-                queryset=AssignmentSubmission.objects.prefetch_related(
+                queryset=AssignmentSubmission.objects.select_related("updated_by").prefetch_related(
                     Prefetch("reviews", queryset=AssignmentReview.objects.select_related("reviewer"))
                 ),
             ),
             Prefetch(
                 "module_responses",
-                queryset=ModuleResponse.objects.select_related("module", "created_by", "feedback_by"),
+                queryset=ModuleResponse.objects.select_related(
+                    "module", "created_by", "updated_by", "feedback_by"
+                ).prefetch_related("module__function_snapshots"),
             ),
         ), id=student_case_id
     )
@@ -2236,7 +2554,16 @@ def render_teacher_student_case(request, student_case, *, bound_forms=None):
     """Beoordelingspagina; bound_forms houdt een ongeldig ingediend formulier
     (met getypte feedback en foutmeldingen) vast in plaats van een stille redirect."""
     bound_forms = bound_forms or {}
+    # Bij groepswerk: wie werkte aan welke registratie/opdracht (tekens toegevoegd).
+    contributions = contribution_overview(student_case) if student_case.is_group else None
+    for submission in student_case.assignment_submissions.all():
+        submission.contributors = (
+            contributions["per_submission"].get(submission.id, []) if contributions else []
+        )
     for response in student_case.module_responses.all():
+        response.contributors = (
+            contributions["per_response"].get(response.id, []) if contributions else []
+        )
         response.display_values = prepare_schema_fields(response.schema, response.data)
         response.feedback_form = bound_forms.get(("module", response.id)) or ModuleFeedbackForm(
             initial={"feedback": response.feedback, "revision_requested": response.revision_requested},
@@ -2262,6 +2589,7 @@ def render_teacher_student_case(request, student_case, *, bound_forms=None):
         "student_case": student_case,
         "module_groups": group_registrations(student_case.module_responses.all()),
         "final_feedback_form": final_form,
+        "contributions": contributions,
     }, status=status)
 
 

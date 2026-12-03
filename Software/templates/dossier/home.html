@@ -56,10 +56,17 @@
         </div>
         {% if case.student_instance %}
         <span class="state live">{{ case.student_instance.get_status_display }}</span>
+        {% elif case.awaiting_work_group %}
+        <span class="state">Wacht op werkgroep</span>
         {% else %}
         <span class="state">Nieuw</span>
         {% endif %}
       </header>
+      {% if case.work_group %}
+        <p class="work-group-line"><strong>Groepsopdracht · {{ case.work_group.name }}</strong> {{ case.work_group.member_names }}</p>
+      {% elif case.awaiting_work_group %}
+        <p class="work-group-line muted">Groepsopdracht: je docent deelt je nog in een werkgroep in.</p>
+      {% endif %}
       {% if case.student_instance %}
         {% if case.student_instance.patient_image or case.student_instance.patient_context %}
         <div class="patient">
@@ -106,14 +113,20 @@
         {% endfor %}
       </div>
       <footer>
+        {% if case.awaiting_work_group %}
+          <span class="muted">Nog niet beschikbaar</span>
+        {% else %}
         <a class="outline" href="{% url 'dossier:case_detail' case.id %}">Bekijk casus</a>
         <a class="primary" href="{% url 'dossier:dossier' case.id %}">
           {% if case.student_instance %}
             Hervat dossier
+          {% elif case.work_group %}
+            Open groepsdossier
           {% else %}
             Start casus
           {% endif %}
         </a>
+        {% endif %}
       </footer>
     </article>
     {% empty %}

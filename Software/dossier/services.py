@@ -517,26 +517,32 @@ def start_student_case(case, student):
         case=case, student=student
     )
     if created:
-        student_case.case_title = case.title
-        student_case.course = case.course
-        student_case.introduction = case.introduction
-        student_case.learning_objectives = case.learning_objectives
-        student_case.patient_name = case.patient.name
-        student_case.patient_reference = case.patient.reference
-        student_case.patient_image = case.patient.image.url if case.patient.image else ""
-        student_case.patient_context = case.patient.context
-        student_case.save()
-
-        for assignment in case.assignments.all():
-            submission = AssignmentSubmission(student_case=student_case, assignment=assignment)
-            submission.hydrate_from_source()
-            submission.save()
-
-        for module in case.modules.prefetch_related("fields").all():
-            new_registration(student_case, module, author=student)
+        initialize_student_case(student_case, case, author=student)
     else:
         synchronize_student_case(student_case)
     return student_case, created
+
+
+def initialize_student_case(student_case, case, *, author):
+    """Vult een nieuwe studentversie (individueel of van een werkgroep) met de
+    casusgegevens, opdrachten en een eerste registratie per module."""
+    student_case.case_title = case.title
+    student_case.course = case.course
+    student_case.introduction = case.introduction
+    student_case.learning_objectives = case.learning_objectives
+    student_case.patient_name = case.patient.name
+    student_case.patient_reference = case.patient.reference
+    student_case.patient_image = case.patient.image.url if case.patient.image else ""
+    student_case.patient_context = case.patient.context
+    student_case.save()
+
+    for assignment in case.assignments.all():
+        submission = AssignmentSubmission(student_case=student_case, assignment=assignment)
+        submission.hydrate_from_source()
+        submission.save()
+
+    for module in case.modules.prefetch_related("fields").all():
+        new_registration(student_case, module, author=author)
 
 
 def _template_module_kind(template, fields):

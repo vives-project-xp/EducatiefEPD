@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% block title %}{{ case.title }} | Educatief EPD{% endblock %}
+{% block content %}
+<main class="home">
+  <header class="page-bar">
+    <div>
+      <p class="eyebrow">Groepsopdracht</p>
+      <h1>{{ case.title }}</h1>
+    </div>
+    <a class="back" href="{% url 'dossier:home' %}">← Mijn casussen</a>
+  </header>
+  <section class="editor-section work-group-pending">
+    <h2>Je bent nog niet ingedeeld in een werkgroep</h2>
+    <p>Deze casus maak je samen met een groep. Zodra je docent je in een werkgroep zet, kun je het gedeelde dossier openen.</p>
+  </section>
+</main>
+{% endblock %}

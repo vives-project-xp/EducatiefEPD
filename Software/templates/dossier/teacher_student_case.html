@@ -5,13 +5,64 @@
 <main class="teacher-shell">
   <header class="page-bar">
     <div>
-      <p class="eyebrow">Studentenversie · {{ student_case.get_status_display }}</p>
-      <h1>{{ student_case.student.get_full_name|default:student_case.student.username }}</h1>
+      <p class="eyebrow">{% if student_case.is_group %}Groepsversie{% else %}Studentenversie{% endif %} · {{ student_case.get_status_display }}</p>
+      <h1>{{ student_case.owner_name }}</h1>
       <p>{{ student_case.case_title }} · voortgang {{ student_case.progress }}%</p>
+      {% if student_case.is_group %}<p class="work-group-line">Leden: {{ student_case.work_group.member_names|default:'geen' }}</p>{% endif %}
     </div>
     <a class="back" href="{% url 'dossier:teacher_case' student_case.case_id %}">← Casus</a>
   </header>
   <div class="review-stack">
+    {% if contributions %}
+    <section class="editor-section contributions" id="bijdragen">
+      <h2>Bijdragen per groepslid</h2>
+      <p class="muted">Telt wat elk groepslid bewaarde in registraties en opdrachtantwoorden. Dit is een indicatie: wie typt of plakt, krijgt de tekens, ook als de groep samen nadacht.</p>
+      <div class="table-scroll">
+        <table class="contribution-table">
+          <thead>
+            <tr>
+              <th scope="col">Groepslid</th>
+              <th scope="col">Aandeel tekst</th>
+              <th scope="col">Tekens + / −</th>
+              <th scope="col">Registraties aangemaakt</th>
+              <th scope="col">Registraties bewerkt</th>
+              <th scope="col">Opdrachtantwoorden bewerkt</th>
+              <th scope="col">Laatste activiteit</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in contributions.members %}
+              <tr>
+                <th scope="row">{{ row.name }}{% if not row.is_member %} <small class="muted">(niet meer in groep)</small>{% endif %}</th>
+                <td><span class="share-bar" aria-hidden="true"><span style="width: {{ row.share }}%"></span></span> {{ row.share }}%</td>
+                <td>+{{ row.chars_added }} / −{{ row.chars_removed }}</td>
+                <td>{{ row.registrations_created }}</td>
+                <td>{{ row.registration_edits }}</td>
+                <td>{{ row.assignment_edits }}</td>
+                <td>{% if row.last_activity %}{{ row.last_activity|date:"d-m-Y H:i" }}{% else %}–{% endif %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if contributions.timeline %}
+        <details class="contribution-timeline">
+          <summary>Tijdlijn ({{ contributions.timeline_total }} acties{% if contributions.timeline_total > contributions.timeline|length %}, laatste {{ contributions.timeline|length }} getoond{% endif %})</summary>
+          <ol>
+            {% for item in contributions.timeline %}
+              <li>
+                <time>{{ item.created_at|date:"d-m-Y H:i" }}</time>
+                <strong>{{ item.author_name }}</strong>
+                {{ item.get_action_display }} {{ item.get_kind_display|lower }} <em>{{ item.target_title }}</em>
+                {% if item.field_labels %}<span class="muted">({{ item.field_labels|join:", " }})</span>{% endif %}
+                {% if item.chars_added or item.chars_removed %}<span class="muted">+{{ item.chars_added }} / −{{ item.chars_removed }}</span>{% endif %}
+              </li>
+            {% endfor %}
+          </ol>
+        </details>
+      {% endif %}
+    </section>
+    {% endif %}
     <section class="editor-section">
       <h2>Opdrachten</h2>
       {% for submission in student_case.assignment_submissions.all %}
@@ -23,6 +74,9 @@
             </div>
             <span class="state status-{{ submission.status }}">{{ submission.get_status_display }}</span>
           </header>
+          {% if student_case.is_group %}
+            {% include 'dossier/_contributors.html' with contributors=submission.contributors item=submission %}
+          {% endif %}
           {% if submission.content %}
             <details class="assignment-brief">
               <summary>Opdracht bekijken</summary>
@@ -125,6 +179,9 @@
         </summary>
         <div class="response-body">
           <div class="response-values">
+            {% if student_case.is_group %}
+              {% include 'dossier/_contributors.html' with contributors=registration.contributors item=registration %}
+            {% endif %}
             {% for field in registration.display_values %}
               <div class="response-value"><strong>{{ field.label }}</strong>
                 {% if field.matrix_payload %}
