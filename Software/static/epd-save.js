@@ -84,7 +84,7 @@
     if (name.startsWith('matrix_')) return [name.slice('matrix_'.length), JSON.parse(field.value || 'null')];
   }
 
-  async function save(section) {
+  async function save(section, force = false) {
     const state = states.get(section);
     if (!state || !state.dirty || state.saving) return;
     state.saving = true;
@@ -142,12 +142,17 @@
       answers[key] = observations;
     });
 
+    // Revisie van de registratie bij het laden: de server weigert te bewaren als
+    // een groepslid intussen iets wijzigde (tenzij force).
+    const revisionField = form?.querySelector('[data-registration-revision]');
     const payload = {
       module_id: Number(moduleId),
       function_id: functionId ? Number(functionId) : null,
       form_key: formKey,
       answers,
     };
+    if (revisionField) payload.revision = Number(revisionField.value);
+    if (force) payload.force = true;
 
     const body = new FormData();
     body.append('payload', JSON.stringify(payload));
@@ -165,7 +170,19 @@
       });
       let data = {};
       try { data = await response.json(); } catch (_) {}
+      if (response.status === 409 && data.conflict) {
+        state.saving = false;
+        setDirty(section, true);
+        status(section, data.error, true);
+        const overwrite = window.confirm(
+          `${data.error}\n\nKies OK om jouw invoer toch te bewaren (dit overschrijft dezelfde velden), `
+          + 'of Annuleren om eerst de pagina te herladen en de nieuwste versie te bekijken.'
+        );
+        if (overwrite) await save(section, true);
+        return;
+      }
       if (!response.ok) throw new Error(data.error || `Opslaan mislukt (HTTP ${response.status}).`);
+      if (revisionField && Number.isInteger(data.revision)) revisionField.value = String(data.revision);
       state.saving = false;
       setDirty(section, false);
       status(section, data.message || 'Bewaard.');

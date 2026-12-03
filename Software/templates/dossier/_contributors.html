@@ -1,0 +1,8 @@
+<p class="contributors muted">
+  {% if contributors %}
+    Bijdragen: {% for name, chars in contributors %}<strong>{{ name }}</strong> (+{{ chars }}){% if not forloop.last %}, {% endif %}{% endfor %}
+  {% else %}
+    Nog geen bijdragen van groepsleden.
+  {% endif %}
+  {% if item.updated_by_name %} · laatst gewijzigd door {{ item.updated_by_name }}{% endif %}
+</p>

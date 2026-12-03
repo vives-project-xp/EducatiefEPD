@@ -4689,3 +4689,183 @@ summary {
     border-top: 1px dashed var(--line);
   }
 }
+
+/* ==========================================================================
+     Groepsopdrachten: werkgroepen, gedeelde dossiers en bijdragen
+     ========================================================================== */
+
+.work-group-line {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+
+.work-group-line strong {
+  color: var(--ink);
+  margin-right: 6px;
+}
+
+.work-group-pending {
+  max-width: 720px;
+}
+
+.work-mode-form {
+  margin: 0;
+}
+
+.work-group-create {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.work-group-create input {
+  flex: 1 1 220px;
+}
+
+.work-group-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.work-group-card {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  align-content: start;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.work-group-card > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.work-group-card > header form {
+  margin: 0;
+}
+
+.work-group-rename {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.work-group-rename input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.work-group-members {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.work-group-members li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--surface-standard);
+}
+
+.work-group-members form {
+  margin: 0;
+}
+
+.work-group-add {
+  display: flex;
+  gap: 6px;
+}
+
+.work-group-add select {
+  flex: 1;
+  min-width: 0;
+}
+
+.last-edited {
+  display: block;
+  margin-top: 6px;
+}
+
+.conflict-copy {
+  margin: 14px 0;
+  padding: 12px 14px;
+  border-left: 4px solid var(--red);
+  background: #fdeeee;
+}
+
+.contributors {
+  margin: 0 0 10px;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.contribution-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.contribution-table th,
+.contribution-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.contribution-table thead th {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.share-bar {
+  display: inline-block;
+  width: 80px;
+  height: 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+  border-radius: 4px;
+  background: var(--surface-standard);
+  overflow: hidden;
+}
+
+.share-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--blue);
+}
+
+.contribution-timeline {
+  margin-top: 14px;
+}
+
+.contribution-timeline ol {
+  margin: 8px 0 0;
+  padding-left: 18px;
+}
+
+.contribution-timeline li {
+  padding: 3px 0;
+}
+
+.contribution-timeline time {
+  color: var(--muted);
+  margin-right: 6px;
+}
