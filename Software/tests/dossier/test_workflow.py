@@ -901,6 +901,115 @@ class EpdWorkflowTests(TestCase):
         self.group.refresh_from_db()
         self.assertEqual(self.group.education, self.education)
 
+    def test_admin_group_form_lists_logged_in_teachers_by_email_and_username(self):
+        user_model = get_user_model()
+        logged_in_teacher = user_model.objects.create_user(
+            "oidc_logged_teacher", email="logged.teacher@example.test"
+        )
+        logged_in_teacher.epd_profile.role = Profile.Role.TEACHER
+        logged_in_teacher.epd_profile.oidc_username = "logged.teacher"
+        logged_in_teacher.epd_profile.save()
+        ExternalIdentity.objects.create(
+            user=logged_in_teacher,
+            issuer="https://auth.example.test/",
+            subject="logged-teacher",
+        )
+
+        teacher_without_oidc_login = user_model.objects.create_user(
+            "unlinked_teacher", email="unlinked.teacher@example.test"
+        )
+        teacher_without_oidc_login.epd_profile.role = Profile.Role.TEACHER
+        teacher_without_oidc_login.epd_profile.save()
+
+        teacher_without_email = user_model.objects.create_user("teacher_without_email")
+        teacher_without_email.epd_profile.role = Profile.Role.TEACHER
+        teacher_without_email.epd_profile.oidc_username = "teacher.without.email"
+        teacher_without_email.epd_profile.save()
+        ExternalIdentity.objects.create(
+            user=teacher_without_email,
+            issuer="https://auth.example.test/",
+            subject="teacher-without-email",
+        )
+
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse("dossier:group_create"))
+
+        self.assertEqual(response.status_code, 200)
+        teacher_field = response.context["form"].fields["teacher"]
+        self.assertCountEqual(
+            list(teacher_field.queryset), [logged_in_teacher, teacher_without_email]
+        )
+        self.assertEqual(
+            teacher_field.label_from_instance(logged_in_teacher),
+            "logged.teacher@example.test · logged.teacher",
+        )
+        self.assertEqual(
+            teacher_field.label_from_instance(teacher_without_email),
+            "teacher.without.email",
+        )
+        self.assertContains(response, "logged.teacher@example.test")
+        self.assertContains(response, "logged.teacher")
+        self.assertContains(response, "teacher.without.email")
+        self.assertNotContains(response, "oidc_logged_teacher")
+        self.assertNotContains(response, "unlinked.teacher@example.test")
+
+    def test_group_pages_show_email_and_authentik_username_without_oidc_hash(self):
+        user_model = get_user_model()
+        oidc_teacher = user_model.objects.create_user(
+            "oidc_teacher_hash", email="teacher@example.test"
+        )
+        oidc_teacher.epd_profile.role = Profile.Role.TEACHER
+        oidc_teacher.epd_profile.oidc_username = "authentik.teacher"
+        oidc_teacher.epd_profile.save()
+        ExternalIdentity.objects.create(
+            user=oidc_teacher,
+            issuer="https://auth.example.test/",
+            subject="group-page-teacher",
+        )
+        self.group.teacher = oidc_teacher
+        self.group.save()
+
+        self.student.email = "student@example.test"
+        self.student.save(update_fields=["email"])
+        self.student.epd_profile.oidc_username = "authentik.student"
+        self.student.epd_profile.save()
+        ExternalIdentity.objects.create(
+            user=self.student,
+            issuer="https://auth.example.test/",
+            subject="group-page-student",
+        )
+
+        self.other_student.email = "candidate@example.test"
+        self.other_student.save(update_fields=["email"])
+        self.other_student.epd_profile.oidc_username = "authentik.candidate"
+        self.other_student.epd_profile.save()
+        ExternalIdentity.objects.create(
+            user=self.other_student,
+            issuer="https://auth.example.test/",
+            subject="group-page-candidate",
+        )
+        self.group.members.remove(self.other_student)
+
+        self.client.force_login(self.admin)
+        list_response = self.client.get(reverse("dossier:group_list"))
+        detail_response = self.client.get(
+            reverse("dossier:group_detail", args=[self.group.id])
+        )
+
+        self.assertContains(
+            list_response, "teacher@example.test · authentik.teacher"
+        )
+        self.assertContains(
+            detail_response, "teacher@example.test · authentik.teacher"
+        )
+        self.assertContains(
+            detail_response, "student@example.test · authentik.student"
+        )
+        self.assertContains(
+            detail_response, "candidate@example.test · authentik.candidate"
+        )
+        self.assertNotContains(detail_response, "oidc_teacher_hash")
+
     def test_teacher_can_delete_group_without_deleting_student_dossiers(self):
         student_case, _ = start_student_case(self.case, self.student)
         self.client.force_login(self.teacher)
@@ -1391,8 +1500,11 @@ class OidcIdentityTests(TestCase):
         self.backend = EpdOIDCAuthenticationBackend()
         self.issuer = "https://auth.example.test/application/o/epd/"
 
-    def login_as(self, subject, groups, email="shared@example.test"):
-        claims = {"sub": subject, "email": email, "groups": groups, "given_name": "Test"}
+    def login_as(self, subject, groups, email="shared@example.test", username=""):
+        claims = {
+            "sub": subject, "email": email, "groups": groups, "given_name": "Test",
+            "preferred_username": username,
+        }
         with patch.object(self.backend, "get_userinfo", return_value=claims):
             return self.backend.get_or_create_user("access", "id", {"iss": self.issuer, "sub": subject})
 
@@ -1420,6 +1532,16 @@ class OidcIdentityTests(TestCase):
         user.epd_profile.refresh_from_db()
         self.assertEqual(user.epd_profile.role, Profile.Role.STUDENT)
         self.assertFalse(user.is_staff)
+
+    def test_preferred_username_is_stored_separately_from_internal_oidc_username(self):
+        user = self.login_as(
+            "teacher-1", ["epd-docenten"], email="teacher@example.test",
+            username="authentik.teacher",
+        )
+
+        self.assertEqual(user.email, "teacher@example.test")
+        self.assertTrue(user.username.startswith("oidc_"))
+        self.assertEqual(user.epd_profile.oidc_username, "authentik.teacher")
 
     def test_missing_role_and_wrong_issuer_are_denied(self):
         with self.assertRaises(SuspiciousOperation):

@@ -8,6 +8,7 @@ from django.core.exceptions import ValidationError
 from .matrix import blank, convert_base_values, empty_values, fingerprint, legacy_definition, normalize_definition
 from .widgets import PatientImageInput
 from .services import clean_html
+from .user_display import user_display_label
 
 from .models import (
     Assignment, Case, Education, FieldDefinition, LibraryField, LibraryTemplate,
@@ -433,6 +434,10 @@ class EducationForm(forms.ModelForm):
 
 
 class TeachingGroupForm(forms.ModelForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["teacher"].label_from_instance = user_display_label
+
     class Meta:
         model = TeachingGroup
         fields = ["name", "education", "teacher"]

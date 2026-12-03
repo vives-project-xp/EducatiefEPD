@@ -28,6 +28,7 @@ class Profile(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="epd_profile"
     )
     role = models.CharField(max_length=20, choices=Role.choices, default=Role.STUDENT)
+    oidc_username = models.CharField(max_length=255, blank=True)
     education = models.ForeignKey(
         Education, on_delete=models.SET_NULL, null=True, blank=True, related_name="profiles"
     )
