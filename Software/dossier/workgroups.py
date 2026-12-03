@@ -51,9 +51,9 @@ def start_group_case(case, work_group):
         case=case, work_group=work_group, defaults={"student": None}
     )
     if created:
-        # De startregistraties zijn niet door één lid gemaakt: geen auteur, zodat
-        # "wie opende als eerste" niet als bijdrage van die student telt.
-        initialize_student_case(student_case, case, author=None)
+        # Er komen geen startregistraties: "wie opende als eerste" telt zo nooit
+        # als bijdrage. Elk lid maakt zelf registraties aan.
+        initialize_student_case(student_case, case)
     else:
         synchronize_student_case(student_case)
     return student_case, created

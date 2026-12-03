@@ -139,13 +139,21 @@ def build_library_structure(module_entries):
     return structure
 
 
-def build_sidebar_structure(module_responses, query=""):
+def build_sidebar_structure(entries, query=""):
+    """Zijbalk van het studentdossier.
+
+    `entries` zijn dossieronderdelen (views._ModuleEntry: key, title, kind, module,
+    registrations), ook onderdelen nog zonder registratie. Losse registraties
+    (ModuleResponse) worden ook aanvaard en tellen elk als eigen onderdeel.
+    """
     query = query.casefold()
     structure = []
-    for item in module_responses:
-        entry = item if hasattr(item, "meta_key") else None
-        response = entry.representative if entry else item
-        module = entry.module if entry else response.module
+    for item in entries:
+        if isinstance(item, ModuleResponse):
+            key, registrations = item.module_key, [item]
+        else:
+            key, registrations = item.key, item.registrations
+        title, kind, module = item.title, item.kind, item.module
         snapshots = (
             [snapshot for snapshot in module.function_snapshots.all() if snapshot.active]
             if module else []
@@ -162,27 +170,23 @@ def build_sidebar_structure(module_responses, query=""):
                 ],
             })
         functions = build_function_hierarchy(functions)
-        module_key = entry.meta_key if entry else str(response.id)
-        registration_id = entry.registrations[0].id if entry else response.id
+        # Nieuwste registratie eerst; een onderdeel zonder registratie heeft er geen.
+        registration_id = registrations[0].id if registrations else None
         for function in functions:
-            params = {
-                "module": module_key,
-                "function": function["id"],
-                "weergave": "invoer",
-                "registratie": registration_id,
-            }
+            params = {"module": key, "function": function["id"], "weergave": "invoer"}
+            if registration_id is not None:
+                params["registratie"] = registration_id
             if query:
                 params["q"] = query
             function["url"] = f"?{urlencode(params)}"
         searchable = " ".join(
-            [response.title, *(item["title"] for item in functions)]
+            [title, *(function["title"] for function in functions)]
         ).casefold()
         if not query or query in searchable:
-            registrations = entry.responses if entry else [response]
             structure.append({
-                "id": module_key,
-                "title": response.title,
-                "kind": response.kind,
+                "key": key,
+                "title": title,
+                "kind": kind,
                 "registration_id": registration_id,
                 "functions": functions,
                 "revision_requested": any(
@@ -453,8 +457,7 @@ def synchronize_student_case(student_case, *, base_data_module_ids=None):
             )
             legacy_responses.remove(module_responses[0])
         if not module_responses:
-            new_registration(student_case, module, author=student_case.student)
-            changed = True
+            # Registraties maakt de student zelf aan ("+ Nieuwe registratie").
             continue
         if legacy_responses:
             response = max(module_responses, key=lambda item: item.updated_at)
@@ -517,32 +520,28 @@ def start_student_case(case, student):
         case=case, student=student
     )
     if created:
-        initialize_student_case(student_case, case, author=student)
+        initialize_student_case(student_case, case)
     else:
         synchronize_student_case(student_case)
     return student_case, created
 
 
-def initialize_student_case(student_case, case, *, author):
+def initialize_student_case(student_case, case):
     """Vult een nieuwe studentversie (individueel of van een werkgroep) met de
-    casusgegevens, opdrachten en een eerste registratie per module."""
+    casusgegevens en opdrachten. Registraties worden niet automatisch aangemaakt:
+    de student start ze zelf per dossieronderdeel."""
     student_case.case_title = case.title
     student_case.course = case.course
     student_case.introduction = case.introduction
-    student_case.learning_objectives = case.learning_objectives
     student_case.patient_name = case.patient.name
     student_case.patient_reference = case.patient.reference
     student_case.patient_image = case.patient.image.url if case.patient.image else ""
-    student_case.patient_context = case.patient.context
     student_case.save()
 
     for assignment in case.assignments.all():
         submission = AssignmentSubmission(student_case=student_case, assignment=assignment)
         submission.hydrate_from_source()
         submission.save()
-
-    for module in case.modules.prefetch_related("fields").all():
-        new_registration(student_case, module, author=author)
 
 
 def _template_module_kind(template, fields):

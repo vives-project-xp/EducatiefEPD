@@ -4869,3 +4869,20 @@ summary {
   color: var(--muted);
   margin-right: 6px;
 }
+
+/* Rich text van docenten (casusinformatie, beschrijvingen, instructies) */
+.rich-intro img,
+.module-instructions img {
+  max-width: 100%;
+  height: auto;
+}
+
+.rich-intro table,
+.module-instructions table {
+  max-width: 100%;
+  border-collapse: collapse;
+}
+
+.rich-intro h3:first-child {
+  margin-top: 0;
+}

@@ -19,7 +19,7 @@ from dossier.models import (
     Profile,
     TeachingGroup,
 )
-from dossier.services import copy_template_to_case, start_student_case
+from dossier.services import copy_template_to_case, new_registration, start_student_case
 
 
 @override_settings(SECURE_SSL_REDIRECT=False)
@@ -71,7 +71,7 @@ class LibraryFunctionSyncTests(TestCase):
             module=self.module, source_function_id=self.unrelated_function.id
         )
         self.student_case, _ = start_student_case(self.case, self.student)
-        self.response = self.student_case.module_responses.get(module=self.module)
+        self.response = new_registration(self.student_case, self.module, author=self.student)
 
     def create_function(self, title, question_text):
         function = FunctionDefinition.objects.create(

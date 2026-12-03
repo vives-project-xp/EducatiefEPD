@@ -103,7 +103,9 @@ class TeacherFeedbackTests(TestCase):
     def setUp(self):
         self.student_case, _ = start_student_case(self.case, self.student)
         self.submission = self.student_case.assignment_submissions.get()
-        self.registration = self.student_case.module_responses.get()
+        self.registration = new_registration(
+            self.student_case, self.case.modules.get(), author=self.student
+        )
 
     # -- helpers ---------------------------------------------------------
     def submit_answer(self, answer):

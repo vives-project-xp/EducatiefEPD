@@ -21,7 +21,7 @@ from dossier.models import (
     WorkGroup,
     WorkGroupMember,
 )
-from dossier.services import copy_template_to_case, start_student_case
+from dossier.services import copy_template_to_case, new_registration, start_student_case
 from dossier.workgroups import data_change, text_change
 
 
@@ -114,8 +114,16 @@ class WorkGroupTests(TestCase):
             "assignment": submission.id, "answer": answer, "revision": revision, "action": action,
         })
 
+    def add_registration(self, member, group_name="Groep 1"):
+        """Zoals een groepslid met "+ Nieuwe registratie" (geen startregistraties meer)."""
+        student_case = StudentCase.objects.get(case=self.case, work_group__name=group_name)
+        return new_registration(student_case, self.case.modules.get(), author=member)
+
     def save_form(self, student, registration, answers, revision=None, force=False):
-        payload = {"module_id": registration.id, "function_id": None, "form_key": "module", "answers": answers}
+        payload = {
+            "registration_id": registration.id, "function_id": None, "form_key": "module",
+            "answers": answers,
+        }
         if revision is not None:
             payload["revision"] = revision
         if force:
@@ -225,13 +233,23 @@ class WorkGroupTests(TestCase):
         student_case = StudentCase.objects.get(case=self.case)
         self.assertEqual(student_case.work_group, group)
         self.assertIsNone(student_case.student)
-        self.assertEqual(student_case.module_responses.count(), 1)
         self.assertEqual(student_case.assignment_submissions.count(), 1)
-        # Wie het dossier als eerste opent, krijgt de startregistratie niet op zijn naam.
-        start = student_case.module_responses.get()
-        self.assertIsNone(start.created_by)
-        self.assertEqual(start.author_name, "Groep")
+        # Geen startregistraties: wie het dossier als eerste opent, krijgt niets op zijn naam.
+        self.assertEqual(student_case.module_responses.count(), 0)
         self.assertFalse(student_case.contributions.exists())
+
+        module = self.case.modules.get()
+        url = reverse("dossier:dossier", args=[self.case.id])
+        self.client.force_login(self.bram)
+        self.client.post(url, {"module": str(module.id), "action": "new"})
+        registration = student_case.module_responses.get()
+        self.assertEqual((registration.created_by, registration.author_name), (self.bram, "Bram"))
+        self.assertTrue(student_case.contributions.filter(
+            author=self.bram, action=Contribution.Action.CREATED,
+        ).exists())
+        self.client.force_login(self.anna)
+        page = self.client.get(url, {"module": module.id, "weergave": "lijst"})
+        self.assertContains(page, "Door Bram")
         home = self.client.get(reverse("dossier:home"))
         self.assertContains(home, "Groepsopdracht · Groep 1")
 
@@ -245,7 +263,7 @@ class WorkGroupTests(TestCase):
     def test_removed_member_loses_access_but_contributions_remain(self):
         group = self.make_group_case(self.anna, self.bram)
         self.open_case(self.anna)
-        registration = StudentCase.objects.get(case=self.case).module_responses.get()
+        registration = self.add_registration(self.anna)
         self.assertEqual(self.save_form(self.bram, registration, {"reden": "Bram schreef dit"}).status_code, 200)
 
         self.manage(action="remove_member", group_id=group.id, student_id=self.bram.id)
@@ -263,7 +281,7 @@ class WorkGroupTests(TestCase):
         self.make_group_case(self.anna)
         self.make_group_case(self.bram, name="Groep 2")
         self.open_case(self.anna)
-        registration = StudentCase.objects.get(work_group__name="Groep 1").module_responses.get()
+        registration = self.add_registration(self.anna)
         self.assertEqual(self.save_form(self.bram, registration, {"reden": "x"}).status_code, 404)
 
     # -- samenwerken zonder stil overschrijven ----------------------------
@@ -297,7 +315,7 @@ class WorkGroupTests(TestCase):
     def test_ajax_save_conflict_can_be_forced(self):
         self.make_group_case(self.anna, self.bram)
         self.open_case(self.anna)
-        registration = StudentCase.objects.get(case=self.case).module_responses.get()
+        registration = self.add_registration(self.anna)
         response = self.save_form(self.anna, registration, {"reden": "Anna"}, revision=0)
         self.assertEqual(response.json()["revision"], 1)
 
@@ -315,7 +333,7 @@ class WorkGroupTests(TestCase):
     def test_dossier_form_conflict_keeps_input_and_does_not_save(self):
         self.make_group_case(self.anna, self.bram)
         self.open_case(self.anna)
-        registration = StudentCase.objects.get(case=self.case).module_responses.get()
+        registration = self.add_registration(self.anna)
         self.save_form(self.anna, registration, {"reden": "Anna"}, revision=0)
         self.client.force_login(self.bram)
         url = reverse("dossier:dossier", args=[self.case.id])
@@ -340,7 +358,7 @@ class WorkGroupTests(TestCase):
         self.make_group_case(self.anna, self.bram)
         self.open_case(self.anna)
         student_case = StudentCase.objects.get(case=self.case)
-        registration = student_case.module_responses.get()
+        registration = self.add_registration(self.anna)
         self.save_form(self.anna, registration, {"reden": "Weeën"}, revision=0)
         self.save_form(self.bram, registration, {"reden": "Weeën sinds 2 uur"}, revision=1)
         self.save_form(self.bram, registration, {"reden": "Weeën sinds 2 uur"}, revision=2)
@@ -359,7 +377,7 @@ class WorkGroupTests(TestCase):
         self.make_group_case(self.anna, self.bram)
         self.open_case(self.anna)
         student_case = StudentCase.objects.get(case=self.case)
-        registration = student_case.module_responses.get()
+        registration = self.add_registration(self.anna)
         self.save_form(self.anna, registration, {"reden": "Anna schreef veel tekst"}, revision=0)
         self.client.force_login(self.teacher)
         page = self.client.get(reverse("dossier:teacher_student_case", args=[student_case.id]))
@@ -378,6 +396,7 @@ class WorkGroupTests(TestCase):
     def test_one_member_submits_for_the_whole_group(self):
         self.make_group_case(self.anna, self.bram)
         self.open_case(self.anna)
+        registration = self.add_registration(self.anna)
         self.post_answer(self.anna, "<p>Klaar</p>", revision=0, action="submit")
         self.client.force_login(self.bram)
         response = self.client.post(reverse("dossier:submit_student_case", args=[self.case.id]), follow=True)
@@ -387,7 +406,6 @@ class WorkGroupTests(TestCase):
         self.assertTrue(student_case.contributions.filter(
             author=self.bram, kind=Contribution.Kind.CASE, action=Contribution.Action.SUBMITTED,
         ).exists())
-        registration = student_case.module_responses.get()
         self.assertEqual(self.save_form(self.anna, registration, {"reden": "te laat"}).status_code, 403)
 
     def test_individual_case_still_works_per_student(self):

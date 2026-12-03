@@ -91,7 +91,6 @@ class Patient(models.Model):
         max_length=20, choices=Gender.choices, default=Gender.UNKNOWN, blank=True
     )
     image = models.ImageField(upload_to=patient_image_path, max_length=240, blank=True)
-    context = models.CharField(max_length=280, blank=True)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
@@ -136,8 +135,9 @@ class Case(models.Model):
     education = models.ForeignKey(Education, on_delete=models.PROTECT, related_name="cases")
     allowed_groups = models.ManyToManyField(TeachingGroup, blank=True, related_name="cases")
     course = models.CharField(max_length=180)
+    # Casusinformatie (TinyMCE): de docent kiest zelf wat studenten bij de start lezen
+    # (context, inleiding, leerdoelen, ...).
     introduction = models.TextField(blank=True)
-    learning_objectives = models.TextField(blank=True)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.DRAFT)
     published_at = models.DateTimeField(null=True, blank=True)
     archived_at = models.DateTimeField(null=True, blank=True)
@@ -598,11 +598,9 @@ class StudentCase(models.Model):
     case_title = models.CharField(max_length=180, blank=True)
     course = models.CharField(max_length=180, blank=True)
     introduction = models.TextField(blank=True)
-    learning_objectives = models.TextField(blank=True)
     patient_name = models.CharField(max_length=120, blank=True)
     patient_reference = models.CharField(max_length=40, blank=True)
     patient_image = models.CharField(max_length=240, blank=True)
-    patient_context = models.CharField(max_length=280, blank=True)
     started_at = models.DateTimeField(auto_now_add=True)
     submitted_at = models.DateTimeField(null=True, blank=True)
     reviewed_at = models.DateTimeField(null=True, blank=True)
@@ -753,6 +751,13 @@ class AssignmentReview(models.Model):
         return f"{self.submission} - beoordeling {self.round}"
 
 
+def dossier_module_key(module_id, response_id=None):
+    """De enige sleutel van een dossieronderdeel in URL's en formulieren (?module=...,
+    name="module"): het id van de casusmodule, of "los-<registratie-id>" voor een
+    registratie waarvan de module verwijderd is (die vormt een eigen onderdeel)."""
+    return str(module_id) if module_id is not None else f"los-{response_id}"
+
+
 class ModuleResponse(models.Model):
     class Status(models.TextChoices):
         CONCEPT = "concept", "Concept"
@@ -828,9 +833,8 @@ class ModuleResponse(models.Model):
 
     @property
     def module_key(self):
-        """Sleutel van de dossiermodule in URL's (?module=...); een losgekoppelde
-        registratie (module verwijderd) is een eigen onderdeel."""
-        return str(self.module_id) if self.module_id is not None else f"los-{self.id}"
+        """Sleutel van het dossieronderdeel van deze registratie (zie dossier_module_key)."""
+        return dossier_module_key(self.module_id, self.id)
 
     def hydrate_from_source(self):
         if self.module:

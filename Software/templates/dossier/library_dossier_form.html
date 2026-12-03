@@ -79,9 +79,9 @@
       <label>Type module<select data-module="category">
         {% for value, label in module_categories %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
       </select></label>
-      <label>Beschrijving<textarea data-module="description" rows="2"></textarea></label>
+      <label class="full-width">Beschrijving<textarea class="rich" data-module="description" rows="3"></textarea></label>
       <label>Thema<input type="text" data-module="theme" maxlength="120"></label>
-      <label class="full-width">Instructies<textarea data-module="instructions" rows="3"></textarea></label>
+      <label class="full-width">Instructies<textarea class="rich" data-module="instructions" rows="4"></textarea></label>
     </div>
     <div class="dossier-fields-heading">
       <h4>Invulvelden</h4>

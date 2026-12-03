@@ -78,13 +78,13 @@
             {% if student_case.final_feedback_at %}<small class="muted">{{ student_case.final_feedback_at|date:"d-m-Y H:i" }}</small>{% endif %}
           </div>
         {% endif %}
-        <h2>Inleiding</h2>
-        <div class="intro-copy">
-          {{ student_case.introduction|default:"Lees de patiëntgegevens en opdrachten aandachtig."|linebreaks }}
-        </div>
-        <h2>Leerdoelen</h2>
-        <div class="intro-copy">
-          {{ student_case.learning_objectives|linebreaks }}
+        <h2>Casusinformatie</h2>
+        <div class="intro-copy rich-intro">
+          {% if student_case.introduction %}
+            {{ student_case.introduction|rich_html }}
+          {% else %}
+            <p>Lees de patiëntgegevens en opdrachten aandachtig.</p>
+          {% endif %}
         </div>
       {% endif %}
       <div class="pager">
@@ -105,7 +105,7 @@
         {% endif %}
         <div>
           <strong>{{ student_case.patient_name }}</strong>
-          <p>{{ student_case.patient_context }}</p>
+          {% if student_case.patient_reference %}<p class="muted">{{ student_case.patient_reference }}</p>{% endif %}
         </div>
       </section>
       <section class="assignment-panel">

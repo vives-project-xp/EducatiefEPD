@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% load static %}
+{% load static epd_filters %}
 {% block title %}Casussen | Educatief EPD{% endblock %}
 {% block content %}
 <main class="home">
@@ -68,23 +68,23 @@
         <p class="work-group-line muted">Groepsopdracht: je docent deelt je nog in een werkgroep in.</p>
       {% endif %}
       {% if case.student_instance %}
-        {% if case.student_instance.patient_image or case.student_instance.patient_context %}
+        {% if case.student_instance.patient_image or case.student_instance.introduction %}
         <div class="patient">
           {% if case.student_instance.patient_image %}
             <img src="{{ case.student_instance.patient_image }}" alt="Fictieve patiënt {{ case.student_instance.patient_name }}">
           {% endif %}
-          {% if case.student_instance.patient_context %}
-            <p>{{ case.student_instance.patient_context }}</p>
+          {% if case.student_instance.introduction %}
+            <p>{{ case.student_instance.introduction|rich_excerpt }}</p>
           {% endif %}
         </div>
         {% endif %}
-      {% elif case.patient.image or case.patient.context %}
+      {% elif case.patient.image or case.introduction %}
         <div class="patient">
           {% if case.patient.image %}
             <img src="{{ case.patient.image.url }}" alt="Fictieve patiënt {{ case.patient.name }}">
           {% endif %}
-          {% if case.patient.context %}
-            <p>{{ case.patient.context }}</p>
+          {% if case.introduction %}
+            <p>{{ case.introduction|rich_excerpt }}</p>
           {% endif %}
         </div>
       {% endif %}
