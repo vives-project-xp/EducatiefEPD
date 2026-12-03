@@ -37,7 +37,9 @@
   </div>
 {% endfor %}
 {% if not locked and answerable_fields %}
-  <button class="primary button" type="button" data-form-save disabled>Bewaren</button>
+  <button class="primary button" type="submit" name="action" value="save">Concept opslaan</button>
+  <button class="secundary button" type="submit" name="action" value="publish">Definitief publiceren</button>
+  <button class="outline button danger" type="submit" name="action" value="delete" onclick="return confirm('Deze registratie definitief verwijderen?')">Verwijderen</button>
   <p class="epd-save-status" role="status" aria-live="polite"></p>
 {% endif %}
 </section>
