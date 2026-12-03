@@ -55,7 +55,12 @@
           </strong>
         </div>
         {% if case.student_instance %}
-        <span class="state live">{{ case.student_instance.get_status_display }}</span>
+        <span class="state live">
+          {{ case.student_instance.get_status_display }}
+          {% if case.student_instance.has_unseen_case_changes %}
+            <span class="case-change-dot" title="De docent heeft de casus gewijzigd" aria-label="De docent heeft de casus gewijzigd"></span>
+          {% endif %}
+        </span>
         {% elif case.awaiting_work_group %}
         <span class="state">Wacht op werkgroep</span>
         {% else %}

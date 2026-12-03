@@ -7,8 +7,15 @@ from django.utils.html import escape, mark_safe, strip_tags
 from django.utils.text import Truncator
 
 from ..services import render_rich_text
+from ..user_display import user_display_label as get_user_display_label
 
 register = template.Library()
+
+
+@register.filter
+def user_display_label(user):
+    return get_user_display_label(user)
+
 
 MONTHS_NL = [
     "januari", "februari", "maart", "april", "mei", "juni",

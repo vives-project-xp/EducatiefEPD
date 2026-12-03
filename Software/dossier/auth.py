@@ -100,6 +100,10 @@ class EpdOIDCAuthenticationBackend(OIDCAuthenticationBackend):
         user.save()
         if identity is None:
             ExternalIdentity.objects.create(user=user, issuer=issuer, subject=subject)
-        Profile.objects.update_or_create(user=user, defaults={"role": role})
+        profile_defaults = {"role": role}
+        oidc_username = claims.get("preferred_username") or claims.get("username")
+        if isinstance(oidc_username, str) and oidc_username.strip():
+            profile_defaults["oidc_username"] = oidc_username.strip()
+        Profile.objects.update_or_create(user=user, defaults=profile_defaults)
         user.refresh_from_db()
         return user

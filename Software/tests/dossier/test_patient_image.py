@@ -49,7 +49,7 @@ class PatientImageTests(TestCase):
 
     def data(self, **changes):
         return {
-            "patient-name": self.patient.name, "patient-reference": self.patient.reference,
+            "patient-name": self.patient.name,
             "patient-gender": Patient.Gender.UNKNOWN, "patient-context": "Testcontext",
             "case-title": self.case.title, "case-education": self.education.pk, "case-course": "Test",
             **changes,

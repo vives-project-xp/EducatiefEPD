@@ -11,6 +11,7 @@ from django.utils.safestring import mark_safe
 import nh3
 
 from .models import (
+    Assignment,
     AssignmentSubmission,
     AuditEvent,
     Case,
@@ -29,6 +30,24 @@ STUDENT_BASE_DATA_VERSION = "student_base_data_version"
 STUDENT_BASE_DATA_HANDLED_VERSION = "student_base_data_handled_version"
 STUDENT_BASE_DATA_APPROVED_VERSION = "student_base_data_approved_version"
 STUDENT_BASE_DATA_APPLIED_VERSION = "student_base_data_applied_version"
+STUDENT_CASE_CHANGE_ACTIONS = {
+    "case.updated",
+    "case.groups_changed",
+    "case.work_mode_changed",
+    "case.template_added",
+    "case.dossier_added",
+    "case.published",
+    "assignment.created",
+    "assignment.updated",
+    "assignment.deleted",
+    "module.created",
+    "module.updated",
+    "module.deleted",
+    "base_dossier.updated",
+    "module_field.created",
+    "module_field.updated",
+    "module_field.deleted",
+}
 
 
 def client_ip(request):
@@ -45,6 +64,19 @@ def audit(request, action, target, **details):
         details=details,
         ip_address=client_ip(request),
     )
+    if action not in STUDENT_CASE_CHANGE_ACTIONS:
+        return
+    if action.startswith("assignment.") and not isinstance(target, Assignment):
+        return
+
+    case = target if isinstance(target, Case) else getattr(target, "case", None)
+    if case is None:
+        module = getattr(target, "module", None)
+        case = getattr(module, "case", None)
+    if case is None and action == "case.dossier_added":
+        case = Case.objects.filter(pk=details.get("case_id")).first()
+    if case and case.status == Case.Status.PUBLISHED:
+        StudentCase.objects.filter(case=case).update(has_unseen_case_changes=True)
 
 
 def legacy_schema(module):

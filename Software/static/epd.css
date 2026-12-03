@@ -1549,6 +1549,16 @@ select {
   background: #edf8f2;
 }
 
+.case-change-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-left: 5px;
+  border-radius: 50%;
+  background: var(--blue);
+  vertical-align: middle;
+}
+
 .teacher-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -4845,19 +4855,25 @@ summary {
 }
 
 .share-bar {
+  appearance: none;
   display: inline-block;
   width: 80px;
   height: 8px;
   margin-right: 6px;
   vertical-align: middle;
+  border: 0;
   border-radius: 4px;
   background: var(--surface-standard);
   overflow: hidden;
 }
 
-.share-bar > span {
-  display: block;
-  height: 100%;
+.share-bar::-webkit-progress-bar {
+  border-radius: 4px;
+  background: var(--surface-standard);
+}
+
+.share-bar::-webkit-progress-value,
+.share-bar::-moz-progress-bar {
   background: var(--blue);
 }
 

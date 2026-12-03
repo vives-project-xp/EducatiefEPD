@@ -118,6 +118,7 @@ from .workgroups import (
     record_registration_change,
     start_group_case,
 )
+from .user_display import user_display_label
 
 logger = logging.getLogger(__name__)
 
@@ -148,8 +149,7 @@ def can_manage_library_template(user, template):
 def function_lock_owner_name(function):
     if not function.locked_by_id:
         return "onbekende gebruiker"
-    owner = function.locked_by
-    return owner.get_full_name().strip() or owner.get_username()
+    return user_display_label(function.locked_by)
 
 
 def function_is_locked_for_user(user, function):
@@ -189,7 +189,9 @@ def announce_case_changes(request, case):
 
 
 def editable_group(user, group_id):
-    groups = TeachingGroup.objects.select_related("education", "teacher")
+    groups = TeachingGroup.objects.select_related(
+        "education", "teacher", "teacher__epd_profile"
+    )
     if not is_admin(user):
         groups = groups.filter(teacher=user)
     return get_object_or_404(groups, id=group_id)
@@ -235,10 +237,16 @@ def get_student_case(request, case_id):
                 request, "student_case.started", student_case,
                 case_id=case.id, work_group_id=membership.work_group_id,
             )
+        if student_case.has_unseen_case_changes:
+            student_case.has_unseen_case_changes = False
+            student_case.save(update_fields=["has_unseen_case_changes"])
         return case, student_case
     student_case, created = start_student_case(case, request.user)
     if created:
         audit(request, "student_case.started", student_case, case_id=case.id)
+    if student_case.has_unseen_case_changes:
+        student_case.has_unseen_case_changes = False
+        student_case.save(update_fields=["has_unseen_case_changes"])
     return case, student_case
 
 
@@ -1652,7 +1660,7 @@ def library_function_changes(module):
 
 def case_students(case):
     """Studenten met toegang tot de casus via de gekoppelde lesgroepen."""
-    return get_user_model().objects.filter(
+    return get_user_model().objects.select_related("epd_profile").filter(
         epd_profile__role=Profile.Role.STUDENT,
         epd_teaching_groups__cases=case,
     ).distinct().order_by("first_name", "last_name", "username")
@@ -1665,7 +1673,7 @@ def case_progress_rows(case):
     individual_cases = {item.student_id: item for item in student_cases if item.student_id}
     group_cases = {item.work_group_id: item for item in student_cases if item.work_group_id}
     work_groups = list(
-        case.work_groups.prefetch_related("memberships__student")
+        case.work_groups.prefetch_related("memberships__student__epd_profile")
     )
     grouped_student_ids = set()
     for group in work_groups:
@@ -1854,7 +1862,9 @@ def education_delete(request, education_id):
 @login_required
 def group_list(request):
     require_teacher(request.user)
-    groups = TeachingGroup.objects.select_related("education", "teacher").prefetch_related("members")
+    groups = TeachingGroup.objects.select_related(
+        "education", "teacher", "teacher__epd_profile"
+    ).prefetch_related("members")
     if not is_admin(request.user):
         groups = groups.filter(teacher=request.user)
     return render(request, "dossier/group_list.html", {"groups": groups})
@@ -1868,9 +1878,14 @@ def group_edit(request, group_id=None):
     if not is_admin(request.user):
         form.fields.pop("teacher")
     else:
-        form.fields["teacher"].queryset = get_user_model().objects.filter(
-            epd_profile__role=Profile.Role.TEACHER
-        )
+        form.fields["teacher"].queryset = get_user_model().objects.select_related(
+            "epd_profile"
+        ).filter(
+            epd_profile__role=Profile.Role.TEACHER,
+            external_identities__isnull=False,
+        ).filter(
+            Q(email__gt="") | Q(epd_profile__oidc_username__gt="")
+        ).distinct().order_by("email", "epd_profile__oidc_username")
     if request.method == "POST" and form.is_valid():
         item = form.save(commit=False)
         if not is_admin(request.user):
@@ -1888,13 +1903,15 @@ def group_edit(request, group_id=None):
 def group_detail(request, group_id):
     require_teacher(request.user)
     group = editable_group(request.user, group_id)
-    available_students = get_user_model().objects.filter(
+    group_members = group.members.select_related("epd_profile")
+    available_students = get_user_model().objects.select_related("epd_profile").filter(
         epd_profile__role=Profile.Role.STUDENT,
     ).filter(
         Q(epd_profile__education=group.education) | Q(epd_profile__education__isnull=True)
     ).exclude(id__in=group.members.values("id")).order_by("username")
     return render(request, "dossier/group_detail.html", {
-        "group": group, "available_students": available_students,
+        "group": group, "group_members": group_members,
+        "available_students": available_students,
     })
 
 
@@ -2564,6 +2581,7 @@ def teacher_published_module_resolve(request, case_id, module_id):
                 configuration[STUDENT_BASE_DATA_APPLIED_VERSION] = base_data_version
                 module.configuration = configuration
                 module.save(update_fields=["configuration"])
+        audit(request, "module.updated", module, source="library")
         messages.success(request, "De wijziging is toegepast op de gepubliceerde casus.")
     return redirect("dossier:teacher_case", case_id=case.id)
 
