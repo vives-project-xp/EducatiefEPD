@@ -12,7 +12,7 @@
         {% if registration.status == 'published' %}
           <form method="post" class="registration-actions">
             {% csrf_token %}
-            <input type="hidden" name="module" value="{{ selected.meta_key }}">
+            <input type="hidden" name="module" value="{{ selected.key }}">
             <input type="hidden" name="registratie" value="{{ registration.id }}">
             <input type="hidden" name="action" value="unpublish">
             <button class="button" type="submit">Terug naar concept</button>
@@ -20,14 +20,14 @@
         {% else %}
           <form method="post" class="registration-actions">
             {% csrf_token %}
-            <input type="hidden" name="module" value="{{ selected.meta_key }}">
+            <input type="hidden" name="module" value="{{ selected.key }}">
             <input type="hidden" name="registratie" value="{{ registration.id }}">
             <input type="hidden" name="action" value="edit">
             <button class="button" type="submit">Bewerken</button>
           </form>
           <form method="post" class="registration-actions">
             {% csrf_token %}
-            <input type="hidden" name="module" value="{{ selected.meta_key }}">
+            <input type="hidden" name="module" value="{{ selected.key }}">
             <input type="hidden" name="registratie" value="{{ registration.id }}">
             <input type="hidden" name="action" value="publish">
             <button class="primary button" type="submit">Publiceren</button>

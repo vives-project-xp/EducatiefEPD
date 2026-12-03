@@ -6,7 +6,7 @@ from dossier.models import (
     Assignment, AuditEvent, Case, Education, Module, ModuleField, Patient,
     Profile, TeachingGroup,
 )
-from dossier.services import start_student_case
+from dossier.services import new_registration, start_student_case
 
 
 @override_settings(SECURE_SSL_REDIRECT=False)
@@ -137,7 +137,7 @@ class TeacherOptionalPrefillTests(TestCase):
         self.case.publish()
         self.case.save()
         student_case, _ = start_student_case(self.case, self.student)
-        module_response = student_case.module_responses.get(module=self.module)
+        module_response = new_registration(student_case, self.module, author=self.student)
         self.client.force_login(self.student)
         response = self.client.post(reverse("dossier:dossier", args=[self.case.pk]), {
             "action": "save", "module": self.module.pk, "registratie": module_response.pk,

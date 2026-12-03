@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% load static %}
+{% load static epd_filters %}
 {% block title %}Bibliotheek | Educatief EPD{% endblock %}
 {% block content %}
 <script src="{% static 'library-search.js' %}" defer></script>
@@ -43,7 +43,7 @@
           <summary class="library-card-content">
             <span class="eyebrow">{{ dossier.education|default:'Alle opleidingen' }} · {{ dossier.module_entries.all|length }} modules</span>
             <h2>{{ dossier.title }}</h2>
-            <p>{{ dossier.description }}</p>
+            <p>{{ dossier.description|rich_excerpt:200 }}</p>
             <span class="library-card-meta"><span>{{ dossier.education|default:'Alle opleidingen' }}</span><span>Dossiersjabloon</span></span>
           </summary>
           <div class="dossier-module-list">
@@ -115,7 +115,7 @@
           <div class="library-card-content">
             <span class="eyebrow">{{ item.get_category_display }} · v{{ item.version }}</span>
             <h2>{{ item.title }}</h2>
-            <p>{{ item.description }}</p>
+            <p>{{ item.description|rich_excerpt:200 }}</p>
           </div>
           <footer><span>{{ item.education|default:'Alle opleidingen' }}</span><span>{{ item.theme }}</span></footer>
           <div class="row-actions library-card-actions">

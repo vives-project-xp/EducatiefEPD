@@ -91,9 +91,9 @@
     setDirty(section, true);
 
     const form = section.closest('form');
+    // Student: de registratie die bewaard wordt. Docent (basisdossier): de module.
     const registrationId = form?.querySelector('[name="registratie"]')?.value;
-    const moduleId = registrationId
-      || form?.querySelector('[name="module"]')?.value
+    const moduleId = form?.querySelector('[name="module"]')?.value
       || document.querySelector('[name="module"]')?.value;
     const functionId = form?.querySelector('[name="function"]')?.value || '';
     const formKey = section.dataset.formKey === 'module'
@@ -146,11 +146,12 @@
     // een groepslid intussen iets wijzigde (tenzij force).
     const revisionField = form?.querySelector('[data-registration-revision]');
     const payload = {
-      module_id: Number(moduleId),
       function_id: functionId ? Number(functionId) : null,
       form_key: formKey,
       answers,
     };
+    if (registrationId) payload.registration_id = Number(registrationId);
+    else payload.module_id = Number(moduleId);
     if (revisionField) payload.revision = Number(revisionField.value);
     if (force) payload.force = true;
 

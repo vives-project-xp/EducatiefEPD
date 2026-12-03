@@ -9,9 +9,9 @@ from django.utils import timezone
 
 from dossier.models import (
     Assignment, AssignmentSubmission, AuditEvent, Case, CaseFunctionSnapshot, Education, Module,
-    ModuleField, Patient, Profile, StudentCase, TeachingGroup,
+    ModuleField, ModuleResponse, Patient, Profile, StudentCase, TeachingGroup,
 )
-from dossier.services import start_student_case
+from dossier.services import new_registration, start_student_case
 
 
 @override_settings(SECURE_SSL_REDIRECT=False)
@@ -48,11 +48,12 @@ class ModuleWorkflowTests(TestCase):
                 field_type=field_type, required=True, position=position, **extra,
             )
         cls.student_case, _ = start_student_case(cls.case, cls.student)
-        cls.response = cls.student_case.module_responses.get()
+        cls.response = new_registration(cls.student_case, cls.module, author=cls.student)
         cls.submission = cls.student_case.assignment_submissions.get()
         cls.submission.status = AssignmentSubmission.Status.SUBMITTED
         cls.submission.save()
         cls.other_case, _ = start_student_case(cls.case, cls.other_student)
+        new_registration(cls.other_case, cls.module, author=cls.other_student)
         cls.dossier_url = reverse("dossier:dossier", args=[cls.case.pk])
         cls.submit_url = reverse("dossier:submit_student_case", args=[cls.case.pk])
 
@@ -501,9 +502,20 @@ class ModuleWorkflowTests(TestCase):
 
     def test_foreign_or_missing_module_never_changes_first_response(self):
         self.client.force_login(self.student)
-        for identifier in (self.other_case.module_responses.get().pk, "invalid", ""):
-            with self.subTest(identifier=identifier):
-                result = self.client.post(self.dossier_url, self.form_data(module=identifier))
+        # ?module= is de sleutel van een dossieronderdeel; geef de registratie van de
+        # andere student een id dat geen modulesleutel is, zodat het geval eenduidig is.
+        foreign = self.other_case.module_responses.get()
+        foreign_id = max(Module.objects.order_by("-id").first().id, foreign.id) + 1000
+        ModuleResponse.objects.filter(pk=foreign.pk).update(id=foreign_id)
+        for changes in (
+            {"module": foreign_id},
+            {"module": f"los-{foreign_id}"},
+            {"registratie": foreign_id},
+            {"module": "invalid"},
+            {"module": ""},
+        ):
+            with self.subTest(**changes):
+                result = self.client.post(self.dossier_url, self.form_data(**changes))
                 self.assertEqual(result.status_code, 404)
                 self.response.refresh_from_db()
                 self.assertEqual(self.response.data, {})

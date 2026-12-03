@@ -1,13 +1,13 @@
 {% extends 'base.html' %}
 {% block title %}{{ template_item.title }} | Bibliotheek{% endblock %}
 {% block content %}
-{% load static %}
+{% load static epd_filters %}
 <main class="teacher-shell narrow library-editor" data-library-detail>
   <header class="page-bar">
     <div>
       <p class="eyebrow">{{ template_item.get_category_display }} · versie {{ template_item.version }}</p>
       <h1>{{ template_item.title }}</h1>
-      <p>{{ template_item.description }}</p>
+      {% if template_item.description %}<div class="rich-intro">{{ template_item.description|rich_html }}</div>{% endif %}
     </div>
     <a class="back" href="{% url 'dossier:library_list' %}">← Bibliotheek</a>
   </header>

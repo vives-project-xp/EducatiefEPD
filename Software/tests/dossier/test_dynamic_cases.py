@@ -95,7 +95,7 @@ class DynamicCaseTests(TestCase):
         copied_modules[0].save(update_fields=["base_data"])
         student = get_user_model().objects.create_user("dynamic-student")
         first, _ = start_student_case(existing, student)
-        response = first.module_responses.get(module=copied_modules[0])
+        response = new_registration(first, copied_modules[0], author=student)
         original_schema = deepcopy(response.schema)
         original_data = deepcopy(response.data)
         templates[0].fields.update(label="Nieuw bronlabel")
@@ -109,7 +109,8 @@ class DynamicCaseTests(TestCase):
         self.assertEqual(response.data, original_data)
         self.assertEqual(existing.modules.first().title, "Intake")
         self.assertEqual(existing.modules.count(), 2)
-        self.assertEqual(first.module_responses.count(), 2)
+        # Alleen de zelf aangemaakte registratie: geen automatische per module.
+        self.assertEqual(first.module_responses.count(), 1)
         again, created = start_student_case(existing, student)
         self.assertFalse(created)
         self.assertEqual(again.pk, first.pk)
@@ -243,7 +244,7 @@ class DynamicCaseTests(TestCase):
         case.save(update_fields=["status"])
         student = get_user_model().objects.create_user("answer-preservation-student")
         student_case, _ = start_student_case(case, student)
-        student_response = student_case.module_responses.get(module=module)
+        student_response = new_registration(student_case, module, author=student)
         student_response.data = {"notitie": "Bestaand antwoord"}
         student_response.save(update_fields=["data"])
 
@@ -267,7 +268,7 @@ class DynamicCaseTests(TestCase):
         case.save(update_fields=["status"])
         student = get_user_model().objects.create_user("readded-module-student")
         student_case, _ = start_student_case(case, student)
-        student_response = student_case.module_responses.get(module=module)
+        student_response = new_registration(student_case, module, author=student)
         student_response.data = {"notitie": "Bestaand antwoord"}
         student_response.save(update_fields=["data"])
 
@@ -303,7 +304,9 @@ class DynamicCaseTests(TestCase):
 
         reopened_case, created = start_student_case(case, student)
         self.assertFalse(created)
-        self.assertEqual(reopened_case.module_responses.count(), 2)
+        # De losgekoppelde registratie keert terug naar de module; de oude kopie zonder
+        # bron wordt erin samengevoegd. Voor de andere module komt er niets bij.
+        self.assertEqual(reopened_case.module_responses.count(), 1)
         self.assertFalse(reopened_case.module_responses.filter(module__isnull=True).exists())
         updated_response = reopened_case.module_responses.get(module=updated_module)
         self.assertEqual(
@@ -327,7 +330,7 @@ class DynamicCaseTests(TestCase):
         case.save(update_fields=["status"])
         student = get_user_model().objects.create_user("readded-registrations-student")
         student_case, _ = start_student_case(case, student)
-        first = student_case.module_responses.get(module=module)
+        first = new_registration(student_case, module, author=student)
         second = new_registration(student_case, module, author=student)
         first.data = {"notitie": "Eerste registratie"}
         first.save(update_fields=["data"])
@@ -376,9 +379,10 @@ class DynamicCaseTests(TestCase):
         case.save(update_fields=["status"])
         student = get_user_model().objects.create_user("reorder-student")
         student_case, _ = start_student_case(case, student)
-        response = student_case.module_responses.get(module=modules[0])
+        response = new_registration(student_case, modules[0], author=student)
         response.data = {"notitie": "Antwoord behouden"}
         response.save(update_fields=["data"])
+        other_response = new_registration(student_case, modules[1], author=student)
 
         draft_transition = self.client.post(
             reverse("dossier:teacher_case_transition", args=[case.pk]),
@@ -416,10 +420,8 @@ class DynamicCaseTests(TestCase):
         response.refresh_from_db()
         self.assertEqual(response.data, {"notitie": "Antwoord behouden"})
         self.assertEqual(response.position, 1)
-        self.assertEqual(
-            student_case.module_responses.get(module=modules[1]).position,
-            0,
-        )
+        other_response.refresh_from_db()
+        self.assertEqual(other_response.position, 0)
 
     def test_republish_updates_empty_student_values_without_overwriting_answers(self):
         dossier, _ = self.new_bundle()
@@ -441,7 +443,7 @@ class DynamicCaseTests(TestCase):
         ]
         student_cases = [start_student_case(case, student)[0] for student in students]
         responses = [
-            student_case.module_responses.get(module=module)
+            new_registration(student_case, module, author=student_case.student)
             for student_case in student_cases
         ]
         responses[0].data = {"notitie": "Studentantwoord"}
@@ -495,7 +497,7 @@ class DynamicCaseTests(TestCase):
         ]
         student_cases = [start_student_case(case, student)[0] for student in students]
         responses = [
-            student_case.module_responses.get(module=module)
+            new_registration(student_case, module, author=student_case.student)
             for student_case in student_cases
         ]
         responses[0].data = {"notitie": "Studentantwoord"}
@@ -538,7 +540,7 @@ class DynamicCaseTests(TestCase):
         case.save(update_fields=["status"])
         student = get_user_model().objects.create_user("draft-removal-student")
         student_case, _ = start_student_case(case, student)
-        student_response = student_case.module_responses.get(module=module)
+        student_response = new_registration(student_case, module, author=student)
         student_response.data = {"notitie": "Antwoord behouden"}
         student_response.save(update_fields=["data"])
 
@@ -577,7 +579,7 @@ class DynamicCaseTests(TestCase):
         )
         student = get_user_model().objects.create_user("sync-student")
         student_case, _ = start_student_case(case, student)
-        response = student_case.module_responses.get(module=module)
+        response = new_registration(student_case, module, author=student)
         response.data = {"klachten": "Bestaand antwoord"}
         response.save(update_fields=["data"])
         submission = student_case.assignment_submissions.get(assignment=assignment)
@@ -616,6 +618,7 @@ class DynamicCaseTests(TestCase):
         module = Module.objects.create(case=case, title="Oude module")
         student = get_user_model().objects.create_user("locked-sync-student")
         student_case, _ = start_student_case(case, student)
+        new_registration(student_case, module, author=student)
         student_case.status = StudentCase.Status.SUBMITTED
         student_case.save(update_fields=["status"])
         Assignment.objects.create(case=case, title="Nieuwe opdracht")

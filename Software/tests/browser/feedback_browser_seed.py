@@ -18,7 +18,7 @@ from dossier.models import (
     Assignment, AssignmentSubmission, Case, Education, LibraryField, LibraryTemplate,
     ModuleResponse, Patient, Profile, TeachingGroup,
 )
-from dossier.services import copy_template_to_case, start_student_case
+from dossier.services import copy_template_to_case, new_registration, start_student_case
 
 if settings.DATABASES["default"]["NAME"] != "epd_feedback_test":
     raise RuntimeError("Browser fixtures require the disposable epd_feedback_test database.")
@@ -43,7 +43,7 @@ group.members.add(student)
 case.allowed_groups.add(group)
 template = LibraryTemplate.objects.create(title="Anamnese", category="questionnaire", theme="Opname", education=education)
 LibraryField.objects.create(template=template, label="Reden van opname", key="reden", field_type="long_text", position=0)
-copy_template_to_case(template, case)
+module = copy_template_to_case(template, case)
 Assignment.objects.create(case=case, phase="Opdracht 1", title="Observeer", content="<p>Beschrijf de observatie.</p>", position=1)
 student_case, _ = start_student_case(case, student)
 submission = student_case.assignment_submissions.get()
@@ -54,7 +54,7 @@ AssignmentSubmission.objects.filter(pk=submission.pk).update(
     status=AssignmentSubmission.Status.SUBMITTED,
 )
 # A published (locked) registration: a revision request must put it back to concept.
-registration = student_case.module_responses.get()
+registration = new_registration(student_case, module, author=student)
 registration.data = {"reden": "Regelmatige contracties sinds vannacht."}
 registration.status = ModuleResponse.Status.PUBLISHED
 registration.save(update_fields=["data", "status", "updated_at"])

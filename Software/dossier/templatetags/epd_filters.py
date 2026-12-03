@@ -1,7 +1,10 @@
+import re
 from datetime import date, datetime
+from html import unescape as html_unescape
 
 from django import template
-from django.utils.html import escape, mark_safe
+from django.utils.html import escape, mark_safe, strip_tags
+from django.utils.text import Truncator
 
 from ..services import render_rich_text
 
@@ -36,6 +39,25 @@ def rich_html(value):
 
 # Oudere naam, gebruikt in bestaande templates; zelfde weergave als rich_html.
 register.filter("safe_clean", rich_html)
+
+
+_BLOCK_TAG = re.compile(
+    r"</?(?:p|div|br|h[1-6]|li|ul|ol|tr|td|th|table|blockquote|pre)\b[^>]*>", re.IGNORECASE
+)
+
+
+@register.filter
+def rich_excerpt(value, length=160):
+    """Korte platte tekst uit rich text (TinyMCE-HTML of gewone tekst), voor kaarten
+    en koppen. Het resultaat is gewone tekst: Django escapet het bij weergave."""
+    # Blokelementen scheiden woorden ("<h3>Doelen</h3><p>Zorgplan" → "Doelen Zorgplan").
+    text = html_unescape(strip_tags(_BLOCK_TAG.sub(" ", str(value or ""))))
+    text = " ".join(text.split())
+    try:
+        length = int(length)
+    except (TypeError, ValueError):
+        length = 160
+    return Truncator(text).chars(length)
 
 
 @register.filter

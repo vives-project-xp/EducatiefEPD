@@ -17,7 +17,9 @@ from dossier.matrix import (
 )
 from dossier.models import Assignment, AssignmentSubmission, Case, Education, LibraryDossier, LibraryDossierModule, LibraryField, LibraryTemplate, Module, ModuleField, Patient, Profile, StudentCase, TeachingGroup
 from dossier.module_data import parse_module_form
-from dossier.services import copy_library_dossier_to_case, copy_template_to_case, start_student_case
+from dossier.services import (
+    copy_library_dossier_to_case, copy_template_to_case, new_registration, start_student_case,
+)
 
 
 def sheet():
@@ -148,8 +150,9 @@ class MatrixWorkflowTests(TestCase):
         ModuleField.objects.create(module=cls.module, key="other", label="Andere invoer", field_type="short_text")
         ModuleField.objects.create(module=cls.module, key="obs", label="Observatie", field_type="observation")
         cls.student_case, _ = start_student_case(cls.case, cls.student)
-        cls.response = cls.student_case.module_responses.get(module=cls.module)
+        cls.response = new_registration(cls.student_case, cls.module, author=cls.student)
         cls.other_case, _ = start_student_case(cls.case, cls.other)
+        new_registration(cls.other_case, cls.module, author=cls.other)
         cls.url = reverse("dossier:dossier", args=[cls.case.pk])
         cls.base_url = reverse("dossier:teacher_module", args=[cls.case.pk, cls.module.pk])
         cls.field_url = reverse("dossier:library_field_edit", args=[cls.template.pk, cls.field.pk])
@@ -173,7 +176,8 @@ class MatrixWorkflowTests(TestCase):
         self.assertEqual(copied.fields.get(key="sheet").matrix_definition, sheet())
         self.assertEqual(copy_library_dossier_to_case(dossier, new_case)[0].pk, copied.pk)
         student_case, _ = start_student_case(new_case, self.other)
-        self.assertEqual(student_case.module_responses.get().schema[0]["matrix_definition"], sheet())
+        registration = new_registration(student_case, copied, author=self.other)
+        self.assertEqual(registration.schema[0]["matrix_definition"], sheet())
 
     def test_source_matrix_syncs_to_each_student_without_sharing_answers(self):
         original = {"sheet": values(), "other": "Bestaand studentantwoord"}
