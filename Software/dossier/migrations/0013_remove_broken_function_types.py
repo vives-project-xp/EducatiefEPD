@@ -2,8 +2,11 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
+    # Sluit hier ook de functiebeheertak aan (zie 0012_merge_matrix_main):
+    # deze migratie was in productie nog niet toegepast toen dat werd hersteld.
     dependencies = [
         ("dossier", "0012_merge_matrix_main"),
+        ("dossier", "0011_alter_libraryfield_field_type_and_more"),
     ]
 
     operations = [
