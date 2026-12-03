@@ -62,7 +62,7 @@
     setFieldVisibility(fieldset);
   }
 
-  function addModule(data = {}) {
+  function addModule(data = {}, {startEditors = false} = {}) {
     const fragment = moduleTemplate.content.cloneNode(true);
     const moduleElement = fragment.querySelector(".dossier-module-editor");
     for (const [key, value] of Object.entries(data)) {
@@ -70,6 +70,7 @@
       if (control) control.value = value;
     }
     moduleElement.querySelector(".remove-module").addEventListener("click", () => {
+      window.epdRichText?.remove(moduleElement);
       moduleElement.remove();
     });
     moduleElement.querySelector(".add-field").addEventListener("click", () => {
@@ -77,6 +78,8 @@
     });
     for (const field of data.fields || []) addField(moduleElement, field);
     modulesContainer.append(moduleElement);
+    // Modules die al bij het laden in de pagina staan, krijgt epd-editor.js zelf.
+    if (startEditors) window.epdRichText?.init(moduleElement);
   }
 
   let initialModules = [];
@@ -97,8 +100,12 @@
     checkbox.addEventListener("change", updateExistingModuleOrder);
   }
   updateExistingModuleOrder();
-  document.getElementById("add-module").addEventListener("click", () => addModule());
+  document.getElementById("add-module").addEventListener("click", () => {
+    addModule({}, {startEditors: true});
+  });
   form.addEventListener("submit", () => {
+    // Zet de TinyMCE-inhoud terug in de tekstvakken vóór het uitlezen.
+    window.tinymce?.triggerSave();
     const modules = [...modulesContainer.querySelectorAll(".dossier-module-editor")].map((module) => {
       const getModuleValue = (key) => module.querySelector(`[data-module="${key}"]`).value.trim();
       const fields = [...module.querySelectorAll(".dossier-field-editor")].map((fieldset) => {

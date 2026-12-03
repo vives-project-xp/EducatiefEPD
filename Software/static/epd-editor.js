@@ -1,3 +1,59 @@
+const RICH_TEXT_SELECTOR = 'textarea.rich, .dynamic-field textarea, .answer-form textarea, .js-tinymce';
+// Afbeeldingen worden als base64 in de tekst bewaard. Het volledige formulier mag
+// standaard maximaal 2,5 MB zijn (Django), daarom een grens per afbeelding.
+const MAX_IMAGE_BYTES = 1.5 * 1024 * 1024;
+
+const richTextConfig = {
+  license_key: 'gpl',
+  base_url: '/static/tinymce',
+  suffix: '.min',
+  menubar: false,
+  statusbar: false,
+  promotion: false,
+  plugins: 'lists link table image',
+  toolbar: 'undo redo | blocks bold italic forecolor backcolor bullist numlist newdocument | image | importdocx exportdocx',
+  color_cols: 5,
+  // Eén afbeeldingknop: het venster van TinyMCE met een tabblad "Upload" (en alt-tekst).
+  image_uploadtab: true,
+  images_file_types: 'jpeg,jpg,png,gif,webp',
+  images_upload_handler: (blobInfo) => new Promise((resolve, reject) => {
+    const blob = blobInfo.blob();
+    if (blob.size > MAX_IMAGE_BYTES) {
+      reject({message: 'De afbeelding is te groot (maximaal 1,5 MB).', remove: true});
+      return;
+    }
+    resolve(`data:${blob.type};base64,${blobInfo.base64()}`);
+  }),
+  setup(editor) {
+    editor.on('change input', () => {
+      const target = editor.getElement();
+      target?.dispatchEvent(new Event('epd:dirty', {bubbles: true}));
+    });
+    editor.ui.registry.addButton('importdocx', {
+      text: 'Import Word', onAction: () => importDocx(editor),
+    });
+    editor.ui.registry.addButton('exportdocx', {
+      text: 'Export Word', onAction: () => exportDocx(editor),
+    });
+  },
+};
+
+// Voor tekstvakken die pas later in de pagina komen (bv. nieuwe modules in het
+// dossiersjabloonformulier).
+window.epdRichText = {
+  init(root) {
+    if (typeof tinymce === 'undefined' || !root) return;
+    root.querySelectorAll('textarea.rich').forEach((target) => {
+      if (!tinymce.get(target.id)) tinymce.init({...richTextConfig, target});
+    });
+  },
+  remove(root) {
+    if (typeof tinymce === 'undefined' || !root) return;
+    tinymce.get().filter((editor) => root.contains(editor.getElement()))
+      .forEach((editor) => editor.remove());
+  },
+};
+
 document.addEventListener('DOMContentLoaded', () => {
   const browser = document.defaultView;
   const navigation = document.querySelector('.form-navigation');
@@ -37,47 +93,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   if (typeof tinymce !== 'undefined') {
-    tinymce.init({
-      selector: 'textarea.rich, .dynamic-field textarea, .answer-form textarea, .js-tinymce',
-      license_key: 'gpl',
-      base_url: '/static/tinymce',
-      suffix: '.min',
-      menubar: false,
-      plugins: 'lists link table image',
-      toolbar: 'undo redo | blocks bold italic forecolor backcolor bullist numlist newdocument | image uploadimage | importdocx exportdocx',
-      color_cols: 5,
-      setup(editor) {
-        editor.on('change input', () => {
-          const target = editor.getElement();
-          target?.dispatchEvent(new Event('epd:dirty', {bubbles: true}));
-        });
-        editor.ui.registry.addButton('uploadimage', {
-          text: 'Upload image',
-          icon: 'image',
-          onAction: () => {
-            const input = document.createElement('input');
-            input.type = 'file';
-            input.accept = 'image/*';
-            input.onchange = () => {
-              const file = input.files?.[0];
-              if (!file) return;
-              const reader = new FileReader();
-              reader.onload = () => {
-                editor.insertContent(`<img src="${reader.result}" alt="">`);
-              };
-              reader.readAsDataURL(file);
-            };
-            input.click();
-          },
-        });
-        editor.ui.registry.addButton('importdocx', {
-          text: 'Import Word', onAction: () => importDocx(editor),
-        });
-        editor.ui.registry.addButton('exportdocx', {
-          text: 'Export Word', onAction: () => exportDocx(editor),
-        });
-      },
-    });
+    tinymce.init({...richTextConfig, selector: RICH_TEXT_SELECTOR});
   }
 
   document.querySelectorAll('[data-nav-toggle]').forEach((button) => {
@@ -132,35 +148,6 @@ function importDocx(editor) {
   const input = document.createElement('input');
   input.type = 'file';
   input.accept = '.docx';
-  file_picker_callback: (callback, value, meta) => {
-    if (meta.filetype !== 'image') return;
-
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = 'image/*';
-
-    input.onchange = () => {
-      const file = input.files[0];
-      if (!file) return;
-
-      const reader = new FileReader();
-
-      reader.onload = () => {
-        const id = 'blobid' + Date.now();
-        const blobCache = tinymce.activeEditor.editorUpload.blobCache;
-        const base64 = reader.result.split(',')[1];
-
-        const blobInfo = blobCache.create(id, file, base64);
-        blobCache.add(blobInfo);
-
-        callback(blobInfo.blobUri(), { title: file.name });
-      };
-
-      reader.readAsDataURL(file);
-    };
-
-    input.click();
-  },    
   input.onchange = async () => {
     if (!input.files[0]) return;
     const body = new FormData();
@@ -168,10 +155,8 @@ function importDocx(editor) {
     body.append('csrfmiddlewaretoken', document.querySelector('[name=csrfmiddlewaretoken]').value);
     const response = await fetch('/import/docx/', { method: 'POST', body });
     let data = {};
-    try { data = await response.json(); } catch (e) {}  
+    try { data = await response.json(); } catch (e) {}
     if (!response.ok) return alert(data.error || `Import mislukt (HTTP ${response.status}).`);
-    console.log(data.html);
-    console.log('Images:', data.html.match(/<img\b[^>]*>/gi));  
     editor.insertContent(data.html);
   };
   input.click();

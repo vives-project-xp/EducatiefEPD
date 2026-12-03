@@ -1281,6 +1281,8 @@ select {
 .button {
   border: 0;
   cursor: pointer;
+  padding: 9px 12px;
+  border-radius: 5px;
 }
 
 .outline.button {
@@ -3374,7 +3376,14 @@ summary {
   overflow-wrap: anywhere;
 }
 
-.view-toggle .secundary{
+.secundary {
+  min-width: 0;
+  padding: 9px 12px;
+  border-radius: 5px;
+  font-weight: 700;
+  text-decoration: none;
+  text-align: center;
+  overflow-wrap: anywhere;
   background: #fff;
   color: var(--blue);
   box-shadow: 0 1px 4px #405e8b55;
@@ -4874,4 +4883,21 @@ summary {
 .contribution-timeline time {
   color: var(--muted);
   margin-right: 6px;
+}
+
+/* Rich text van docenten (casusinformatie, beschrijvingen, instructies) */
+.rich-intro img,
+.module-instructions img {
+  max-width: 100%;
+  height: auto;
+}
+
+.rich-intro table,
+.module-instructions table {
+  max-width: 100%;
+  border-collapse: collapse;
+}
+
+.rich-intro h3:first-child {
+  margin-top: 0;
 }

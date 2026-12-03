@@ -50,7 +50,6 @@ class Command(BaseCommand):
                 "name": "Vanbelle, Mia",
                 "gender": Patient.Gender.FEMALE,
                 "image": "/static/mia-avatar.svg",
-                "context": "Vives Ziekenhuis - Moeder en Kind - Verloskamer",
                 "created_by": teacher,
             },
         )
@@ -61,10 +60,12 @@ class Command(BaseCommand):
                 "education": education,
                 "course": "Vroedkunde Brugge - OLF1 - IC 1",
                 "introduction": (
-                    "Mia meldt zich aan op de verlosafdeling met spontane arbeid. "
-                    "Ze is ongerust en denkt dat ze vruchtwater verliest."
+                    "<p>Vives Ziekenhuis - Moeder en Kind - Verloskamer</p>"
+                    "<p>Mia meldt zich aan op de verlosafdeling met spontane arbeid. "
+                    "Ze is ongerust en denkt dat ze vruchtwater verliest.</p>"
+                    "<h3>Leerdoelen</h3>"
+                    "<p>De student maakt een zorgplan op volgens het klinisch redeneerplan.</p>"
                 ),
-                "learning_objectives": "De student maakt een zorgplan op volgens het klinisch redeneerplan.",
                 "created_by": teacher,
             },
         )

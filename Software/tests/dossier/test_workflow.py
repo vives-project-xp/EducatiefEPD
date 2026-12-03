@@ -33,7 +33,7 @@ from dossier.models import (
 from dossier.auth import EpdOIDCAuthenticationBackend
 from dossier.services import (
     build_sidebar_structure, copy_template_to_case, create_case_structure,
-    ensure_default_templates, start_student_case,
+    ensure_default_templates, new_registration, start_student_case,
 )
 from dossier.matrix import legacy_definition
 from .fixtures import create_library_fixtures
@@ -266,12 +266,12 @@ class EpdWorkflowTests(TestCase):
         self.case.status = Case.Status.PUBLISHED
         self.case.save(update_fields=["status"])
         student_case, _ = start_student_case(self.case, self.student)
-        response = student_case.module_responses.get(module=module)
+        response = new_registration(student_case, module, author=self.student)
         function_key = f"{snapshot.id}_{form.id}_{question.id}"
         self.client.force_login(self.student)
         page = self.client.get(
             reverse("dossier:dossier", args=[self.case.id]),
-            {"module": response.id},
+            {"module": response.module_key, "registratie": response.id},
         )
         self.assertContains(page, "Intakefunctie")
         self.assertContains(page, "Vraag")
@@ -283,7 +283,7 @@ class EpdWorkflowTests(TestCase):
         self.assertContains(page, "dossier-content-grid single-form-layout")
         fallback_page = self.client.get(
             reverse("dossier:dossier", args=[self.case.id]),
-            {"module": response.id, "function": "999999"},
+            {"module": response.module_key, "registratie": response.id, "function": "999999"},
         )
         self.assertEqual(fallback_page.status_code, 200)
         self.assertContains(fallback_page, "<h1>Intakefunctie</h1>", html=True)
@@ -296,7 +296,7 @@ class EpdWorkflowTests(TestCase):
         )
         second_page = self.client.get(
             reverse("dossier:dossier", args=[self.case.id]),
-            {"module": response.id, "function": second_snapshot.id},
+            {"module": response.module_key, "registratie": response.id, "function": second_snapshot.id},
         )
         self.assertEqual(second_page.status_code, 200)
         self.assertContains(second_page, "<h1>Tweede functie</h1>", html=True)
@@ -304,7 +304,7 @@ class EpdWorkflowTests(TestCase):
         self.client.post(
             reverse("dossier:dossier", args=[self.case.id]),
             {
-                "module": response.id,
+                "module": response.module_key, "registratie": response.id,
                 "action": "save",
                 f"function_{function_key}": "<p>Opmaak</p>",
             },
@@ -627,7 +627,7 @@ class EpdWorkflowTests(TestCase):
 
         student_case, _ = start_student_case(self.case, self.student)
         copied_assignment = student_case.assignment_submissions.get()
-        copied_anamnese = student_case.module_responses.get(title="Anamnese")
+        copied_anamnese = new_registration(student_case, anamnese, author=self.student)
 
         self.case.introduction = "Gewijzigde inleiding"
         self.case.save()
@@ -769,10 +769,10 @@ class EpdWorkflowTests(TestCase):
         response = self.client.post(reverse("dossier:teacher_case_create"), {
             "patient-name": "Voorbeeld, Vera", "patient-reference": "TEST-002",
             "patient-birth_date": "", "patient-gender": "female",
-            "patient-image": "", "patient-context": "Andere symptomen",
+            "patient-image": "",
             "case-title": "Nieuwe casus", "case-education": str(self.education.id),
             "case-course": "Zorgkunde",
-            "case-introduction": "Inleiding", "case-learning_objectives": "Leerdoel",
+            "case-introduction": "<p>Context, inleiding en leerdoelen</p>",
         })
         created = Case.objects.get(patient__reference="TEST-002")
         self.assertRedirects(response, reverse("dossier:teacher_case", args=[created.id]))
@@ -833,7 +833,6 @@ class EpdWorkflowTests(TestCase):
         self.case.save()
         copy, _ = start_student_case(self.case, self.student)
         assignment_count = copy.assignment_submissions.count()
-        module_count = copy.module_responses.count()
         added_assignment = Assignment.objects.create(
             case=self.case, phase="Later", title="Nieuw", content="Nieuwe instructie", position=99,
         )
@@ -848,15 +847,18 @@ class EpdWorkflowTests(TestCase):
             self.assertFalse(created)
             self.assertEqual(reopened.pk, copy.pk)
             self.assertEqual(copy.assignment_submissions.count(), assignment_count + 1)
-            self.assertEqual(copy.module_responses.count(), module_count + 1)
+            # Registraties maakt de student zelf aan, ook voor later toegevoegde modules.
+            self.assertEqual(copy.module_responses.count(), 0)
         submission = copy.assignment_submissions.get(assignment=added_assignment)
         self.assertEqual(submission.content, "Nieuwe instructie")
         self.assertEqual(submission.answer, "")
         self.assertEqual(submission.status, AssignmentSubmission.Status.TODO)
-        self.assertEqual(copy.module_responses.get(module=added_module).title, "Extra")
+        self.client.force_login(self.student)
+        page = self.client.get(reverse("dossier:dossier", args=[self.case.id]))
+        self.assertIn(str(added_module.id), [item["key"] for item in page.context["sidebar"]])
         newer, _ = start_student_case(self.case, self.other_student)
         self.assertEqual(newer.assignment_submissions.count(), assignment_count + 1)
-        self.assertEqual(newer.module_responses.count(), module_count + 1)
+        self.assertEqual(newer.module_responses.count(), 0)
         self.assertNotEqual(newer.assignment_submissions.get(assignment=added_assignment).pk, submission.pk)
 
     def test_teacher_can_manage_group_and_copy_own_template(self):
@@ -1397,7 +1399,7 @@ class EpdWorkflowTests(TestCase):
         module = self.case.modules.get(source_template=template)
         original_kind = module.kind
         student_case, _ = start_student_case(self.case, self.student)
-        snapshot = student_case.module_responses.get(module=module)
+        snapshot = new_registration(student_case, module, author=self.student)
         original_schema = snapshot.schema
         self.client.post(reverse("dossier:library_field_delete", args=[template.id, field.id]))
         self.client.get(reverse("dossier:teacher_case", args=[self.case.pk]))
@@ -1412,6 +1414,9 @@ class EpdWorkflowTests(TestCase):
         self.client.login(username="teacher", password="testpass")
         template = LibraryTemplate.objects.get(title="Anamnese")
         student_case, _ = start_student_case(self.case, self.student)
+        new_registration(
+            student_case, self.case.modules.get(source_template=template), author=self.student
+        )
         url = reverse("dossier:library_archive", args=[template.id])
         self.assertEqual(self.client.get(url).status_code, 405)
         self.assertRedirects(self.client.post(url), reverse("dossier:library_list"))
@@ -1459,7 +1464,9 @@ class EpdWorkflowTests(TestCase):
         self.case.publish()
         self.case.save()
         student_case, _ = start_student_case(self.case, self.student)
-        response = student_case.module_responses.get(title="Zwangerschapsdossier")
+        response = new_registration(
+            student_case, self.case.modules.get(title="Zwangerschapsdossier"), author=self.student
+        )
         field = next(item for item in response.schema if item["type"] == "number")
         self.client.login(username="student", password="testpass")
         self.client.post(reverse("dossier:dossier", args=[self.case.id]), {

@@ -74,6 +74,7 @@ from .models import (
     TeachingGroup,
     WorkGroup,
     WorkGroupMember,
+    dossier_module_key,
     user_display_name,
 )
 from .services import (
@@ -684,9 +685,11 @@ def save_form(request):
     if not isinstance(payload, dict) or not isinstance(payload.get("answers"), dict):
         return JsonResponse({"error": "De formuliergegevens zijn ongeldig. Geen waarden zijn bewaard."}, status=400)
 
+    # Docent (basisdossier): module_id = id van de casusmodule.
+    # Student: registration_id = id van de registratie. Oudere pagina's stuurden dat
+    # registratie-id ook als module_id; dat blijft aanvaard.
     module_id = payload.get("module_id")
-    if not isinstance(module_id, int):
-        return JsonResponse({"error": "Het dossieronderdeel kon niet worden gevonden."}, status=404)
+    registration_id = payload.get("registration_id", module_id)
     answers = payload["answers"]
     form_key = payload.get("form_key")
     function_id = payload.get("function_id")
@@ -737,6 +740,8 @@ def save_form(request):
                 answers[key] = normalized_observations
 
     if is_teacher(request.user):
+        if type(module_id) is not int:
+            return JsonResponse({"error": "Het dossieronderdeel kon niet worden gevonden."}, status=404)
         module = get_object_or_404(Module.objects.prefetch_related("function_snapshots"), pk=module_id)
         editable_case(request.user, module.case_id)
         if function_id is not None and not module.function_snapshots.filter(
@@ -762,11 +767,13 @@ def save_form(request):
         audit(request, "base_dossier.updated", module)
         return JsonResponse({"message": "Bewaard."})
 
+    if type(registration_id) is not int:
+        return JsonResponse({"error": "De registratie kon niet worden gevonden."}, status=404)
     response = get_object_or_404(
         ModuleResponse.objects.filter(
             student_case__in=StudentCase.objects.filter(accessible_student_case_q(request.user))
         ),
-        pk=module_id,
+        pk=registration_id,
     )
     # Vergrendel de studentversie (zoals bij de dossierpagina) en lees daarna
     # de actuele registratie, zodat gelijktijdige groepsopslag niet botst.
@@ -997,44 +1004,93 @@ def validate_saved_function_data(snapshots, data):
     return missing
 
 
+ANSWERLESS_FIELD_TYPES = {"image", "link", "info", "unknown"}
+
+
+# Vraagtypes in functieformulieren die de student invult (zie prepare_function_forms).
+FUNCTION_ANSWER_TYPES = {
+    "text", "number", "date", "dateTime", "time", "multipleChoice", "matrix",
+    "observation", "observatie", "imageUpload", "fileUpload",
+}
+
+
+def schema_has_answers(schema):
+    """Heeft het schema minstens één veld dat de student invult?"""
+    return any(item.get("type") not in ANSWERLESS_FIELD_TYPES for item in schema or [])
+
+
+def snapshot_has_answers(snapshot):
+    """Heeft het functieformulier minstens één vraag die de student invult?"""
+    return any(
+        question.get("fieldType") in FUNCTION_ANSWER_TYPES
+        for form in (snapshot.definition or {}).get("forms", [])
+        for question in form.get("questions", [])
+    )
+
+
 class _ModuleEntry:
-    """Een dossiermodule met al haar registraties (saved fill-ins)."""
+    """Eén onderdeel van het studentdossier: een casusmodule met haar registraties
+    (ook nog zonder registratie), of een losse registratie waarvan de module
+    verwijderd is."""
 
     def __init__(self, module, responses):
         self.module = module
-        self.responses = responses
+        self.responses = responses  # oudste eerst
+
+    @property
+    def key(self):
+        """Sleutel in URL's en formulieren; zie models.dossier_module_key."""
+        if self.module is not None:
+            return dossier_module_key(self.module.id)
+        return self.responses[0].module_key
 
     @property
     def registrations(self):
+        """Nieuwste eerst."""
         return list(reversed(self.responses))
-
-    @property
-    def meta_key(self):
-        return str(self.module_id) if self.module_id is not None else f"los-{self.responses[0].id}"
 
     @property
     def module_id(self):
         return self.module.id if self.module is not None else None
 
     @property
-    def representative(self):
-        return self.responses[0]
+    def _source(self):
+        # Een registratie bewaart een snapshot van titel/type/instructies;
+        # zonder registratie tonen we de module zelf.
+        return self.responses[0] if self.responses else self.module
 
     @property
     def title(self):
-        return self.representative.title
+        return self._source.title
 
     @property
     def kind(self):
-        return self.representative.kind
+        return self._source.kind
 
     @property
     def get_kind_display(self):
-        return self.representative.get_kind_display()
+        return self._source.get_kind_display()
 
     @property
     def instructions(self):
-        return self.representative.instructions
+        return self._source.instructions
+
+    @property
+    def active_snapshots(self):
+        if self.module is None:
+            return []
+        return [snapshot for snapshot in self.module.function_snapshots.all() if snapshot.active]
+
+    @property
+    def read_only(self):
+        """Onderdeel zonder invulvelden (bv. informatie): de student leest de inhoud
+        van de docent en maakt geen registraties."""
+        if self.module is None:
+            return False
+        return not (
+            schema_has_answers(module_schema(self.module))
+            or any(snapshot_has_answers(snapshot) for snapshot in self.active_snapshots)
+        )
 
     @property
     def revision_requested(self):
@@ -1064,39 +1120,48 @@ def dossier(request, case_id):
 
     responses = list(
         student_case.module_responses.select_related("module", "created_by", "updated_by")
-        .prefetch_related("module__fields", "module__function_snapshots")
-        .order_by("module_id", "created_at", "id")
+        .order_by("created_at", "id")
     )
-    grouped = {}
-    entries = []
+    # Elke casusmodule is een onderdeel, ook zonder registratie: de student maakt
+    # registraties zelf aan. Registraties zonder module blijven elk een onderdeel.
+    responses_by_module = {}
+    detached_entries = []
     for response in responses:
-        key = str(response.module_id) if response.module_id is not None else f"los-{response.id}"
-        if key not in grouped:
-            grouped[key] = _ModuleEntry(response.module, [])
-            entries.append(grouped[key])
-        grouped[key].responses.append(response)
+        if response.module_id is None:
+            detached_entries.append(_ModuleEntry(None, [response]))
+        else:
+            responses_by_module.setdefault(response.module_id, []).append(response)
+    entries = [
+        _ModuleEntry(module, responses_by_module.pop(module.id, []))
+        for module in case.modules.prefetch_related("fields", "function_snapshots")
+    ]
+    # Vangnet: registraties van een module die niet (meer) bij deze casus hoort.
+    entries.extend(
+        _ModuleEntry(items[0].module, items) for items in responses_by_module.values()
+    )
+    entries.extend(detached_entries)
 
     sidebar = build_sidebar_structure(entries, query)
-    visible_ids = {item["id"] for item in sidebar}
-    visible_entries = [entry for entry in entries if entry.meta_key in visible_ids]
-    selected_id = request.POST.get("module") or request.GET.get("module")
+    visible_keys = {item["key"] for item in sidebar}
+    visible_entries = [entry for entry in entries if entry.key in visible_keys]
+    selected_key = request.POST.get("module") or request.GET.get("module")
     registration_id = request.POST.get("registratie") or request.GET.get("registratie")
     action = request.POST.get("action") if request.method == "POST" else None
-    legacy_response_id = bool(selected_id and not registration_id and action != "new")
-    selected = None
-    if legacy_response_id:
+    selected = next(
+        (entry for entry in visible_entries if entry.key == selected_key),
+        None,
+    )
+    if selected is None and selected_key and not registration_id and action != "new":
+        # Oude links gebruikten het id van een registratie als ?module=.
         selected = next(
             (
                 entry for entry in visible_entries
-                if any(str(response.pk) == selected_id for response in entry.responses)
+                if any(str(response.pk) == selected_key for response in entry.responses)
             ),
             None,
         )
-    if selected is None:
-        selected = next(
-            (entry for entry in visible_entries if entry.meta_key == selected_id),
-            None,
-        )
+        if selected is not None:
+            registration_id = selected_key
     if request.method == "POST" and selected is None:
         raise Http404
 
@@ -1108,14 +1173,7 @@ def dossier(request, case_id):
         registrations[0] if registrations else None,
     )
 
-    selected_snapshots = (
-        [
-            snapshot for snapshot in selected.module.function_snapshots.all()
-            if snapshot.active
-        ]
-        if selected and selected.module
-        else []
-    )
+    selected_snapshots = selected.active_snapshots if selected else []
     function_id = request.POST.get("function") or request.GET.get("function")
     try:
         selected_function_id = int(function_id) if function_id else None
@@ -1125,12 +1183,19 @@ def dossier(request, case_id):
     if selected_function_id not in available_function_ids:
         selected_function_id = available_function_ids[0] if available_function_ids else None
     active_form_key = request.POST.get("form") or request.GET.get("form")
+    read_only = bool(selected and selected.read_only)
+    if read_only:
+        # Niets in te vullen: de student leest de inhoud van de docent.
+        base_data = selected.module.base_data
+        function_source = base_data if isinstance(base_data, dict) else {}
+    else:
+        function_source = selected_registration.data if selected_registration else None
     function_forms = prepare_function_forms(
         selected_snapshots,
-        selected_registration.data if selected_registration else {},
+        function_source,
         selected_function_id,
         active_form_key,
-    ) if selected_registration else []
+    ) if function_source is not None else []
     selected_function = function_forms[0] if function_forms else None
     active_form = next(
         (form for form in selected_function["forms"] if form["active"]),
@@ -1146,7 +1211,7 @@ def dossier(request, case_id):
     missing = []
 
     def entry_redirect(entry, registration=None, mode="invoer", function=None, form=None):
-        params = {"module": entry.meta_key, "weergave": mode}
+        params = {"module": entry.key, "weergave": mode}
         if registration is not None:
             params["registratie"] = registration.id
         if function is not None:
@@ -1159,21 +1224,43 @@ def dossier(request, case_id):
 
     if request.method == "POST" and selected:
         action = request.POST.get("action", "save")
+        if read_only:
+            messages.error(request, "Dit onderdeel bevat alleen informatie van je docent.")
+            return entry_redirect(selected, None, "lijst")
         if student_case.locked:
             messages.error(request, "Dit dossier is ingediend en kan niet meer worden gewijzigd.")
             return entry_redirect(selected, selected_registration, "invoer")
-        if action == "new":
-            if selected.module is None:
+        if action in {"new", "copy_to_new"}:
+            if selected.module is None or selected.read_only:
                 messages.error(request, "Voor dit onderdeel kan geen nieuwe registratie aangemaakt worden.")
                 return entry_redirect(selected, None, "lijst")
+            source = None
+            if action == "copy_to_new":
+                source = next(
+                    (item for item in selected.responses if str(item.pk) == request.POST.get("registratie")),
+                    None,
+                )
+                if source is None:
+                    raise Http404
             registration = new_registration(student_case, selected.module, author=request.user)
+            if source is not None:
+                # Nieuw concept met de invulling van een vorige registratie (bv. een
+                # opvolgmeting); feedback en status worden niet meegenomen.
+                registration.data = deepcopy(source.data if isinstance(source.data, dict) else {})
+                registration.updated_by = request.user
+                registration.save(update_fields=["data", "updated_by", "updated_at"])
             record_contribution(
                 student_case, request.user, kind=Contribution.Kind.REGISTRATION,
                 action=Contribution.Action.CREATED, response=registration,
+                # Een kopie telt niet als eigen geschreven tekst: geen tekens.
                 title=registration.title,
             )
-            audit(request, "module_response.created", registration)
-            messages.success(request, "Nieuwe registratie aangemaakt.")
+            if source is not None:
+                audit(request, "module_response.copied", registration, source_id=source.id)
+                messages.success(request, f"Nieuw concept aangemaakt op basis van {source.display_name}.")
+            else:
+                audit(request, "module_response.created", registration)
+                messages.success(request, "Nieuwe registratie aangemaakt.")
             return entry_redirect(selected, registration)
         target_pk = request.POST.get("registratie") or (
             selected_registration.pk if selected_registration else None
@@ -1336,7 +1423,7 @@ def dossier(request, case_id):
         errors = validate_module_data(selected_registration.schema, selected_registration.data, require_complete=True)
 
     fields = []
-    if selected and view_mode == "invoer" and selected_registration:
+    if selected and view_mode == "invoer" and selected_registration and not read_only:
         fields = prepare_schema_fields(
             selected_registration.schema,
             failed_form.display_data if failed_form else selected_registration.data,
@@ -1362,13 +1449,19 @@ def dossier(request, case_id):
         "errors": errors,
         "missing": missing,
         "form_result": form_result,
-        "form_locked": bool(student_case.locked or (
+        "read_only": read_only,
+        "form_locked": bool(read_only or student_case.locked or (
             selected_registration is not None
             and selected_registration.status == ModuleResponse.Status.PUBLISHED
         )),
-        "answerable_fields": any(
-            item["type"] not in {"image", "link", "info", "unknown"}
-            for item in (selected_registration.schema if selected_registration else [])
+        # Module-invulvelden (voor hun eigen Bewaren-knop).
+        "answerable_fields": schema_has_answers(
+            selected_registration.schema if selected_registration else []
+        ),
+        # Iets om te publiceren: invulvelden of een functieformulier met vragen.
+        "has_answers": bool(selected_registration) and (
+            schema_has_answers(selected_registration.schema)
+            or any(function["answerable"] for function in function_forms)
         ),
     })
 
@@ -1416,8 +1509,7 @@ def submit_student_case(request, case_id):
     if invalid_modules:
         url = redirect("dossier:dossier", case_id=case_id).url
         first = invalid_modules[0]
-        params = {"validate": "1", "registratie": first.id}
-        params["module"] = str(first.module_id) if first.module_id is not None else f"los-{first.id}"
+        params = {"validate": "1", "registratie": first.id, "module": first.module_key}
         return redirect(f"{url}?{urlencode(params)}")
     if incomplete:
         return redirect("dossier:case_detail", case_id=case_id)
