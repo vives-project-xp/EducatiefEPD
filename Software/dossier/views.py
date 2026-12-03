@@ -320,6 +320,7 @@ def home(request):
 
 
 @login_required
+@transaction.atomic
 def case_detail(request, case_id):
     if is_teacher(request.user):
         return redirect("dossier:teacher_case", case_id=case_id)
