@@ -875,7 +875,7 @@ class Contribution(models.Model):
         blank=True,
     )
     # Naam op het moment van de actie: blijft leesbaar als het account verdwijnt.
-    author_name = models.CharField(max_length=150, blank=True)
+    author_name = models.CharField(max_length=512, blank=True)
     kind = models.CharField(max_length=16, choices=Kind.choices)
     action = models.CharField(max_length=16, choices=Action.choices)
     module_response = models.ForeignKey(
