@@ -601,6 +601,7 @@ class StudentCase(models.Model):
     patient_name = models.CharField(max_length=120, blank=True)
     patient_reference = models.CharField(max_length=40, blank=True)
     patient_image = models.CharField(max_length=240, blank=True)
+    has_unseen_case_changes = models.BooleanField(default=False)
     started_at = models.DateTimeField(auto_now_add=True)
     submitted_at = models.DateTimeField(null=True, blank=True)
     reviewed_at = models.DateTimeField(null=True, blank=True)

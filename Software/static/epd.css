@@ -1549,6 +1549,16 @@ select {
   background: #edf8f2;
 }
 
+.case-change-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-left: 5px;
+  border-radius: 50%;
+  background: var(--blue);
+  vertical-align: middle;
+}
+
 .teacher-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;

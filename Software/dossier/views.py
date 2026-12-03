@@ -218,10 +218,16 @@ def get_student_case(request, case_id):
                 request, "student_case.started", student_case,
                 case_id=case.id, work_group_id=membership.work_group_id,
             )
+        if student_case.has_unseen_case_changes:
+            student_case.has_unseen_case_changes = False
+            student_case.save(update_fields=["has_unseen_case_changes"])
         return case, student_case
     student_case, created = start_student_case(case, request.user)
     if created:
         audit(request, "student_case.started", student_case, case_id=case.id)
+    if student_case.has_unseen_case_changes:
+        student_case.has_unseen_case_changes = False
+        student_case.save(update_fields=["has_unseen_case_changes"])
     return case, student_case
 
 
@@ -2544,6 +2550,7 @@ def teacher_published_module_resolve(request, case_id, module_id):
                 configuration[STUDENT_BASE_DATA_APPLIED_VERSION] = base_data_version
                 module.configuration = configuration
                 module.save(update_fields=["configuration"])
+        audit(request, "module.updated", module, source="library")
         messages.success(request, "De wijziging is toegepast op de gepubliceerde casus.")
     return redirect("dossier:teacher_case", case_id=case.id)
 
