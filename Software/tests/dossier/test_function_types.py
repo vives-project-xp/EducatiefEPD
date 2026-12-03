@@ -3,8 +3,8 @@ from types import SimpleNamespace
 from django.template.loader import render_to_string
 from django.test import SimpleTestCase
 
-from .function_types import FUNCTION_TYPES, get_function_type
-from .views import prepare_function_forms
+from dossier.function_types import FUNCTION_TYPES, get_function_type
+from dossier.views import prepare_function_forms
 
 
 class FunctionTypeRenderingTests(SimpleTestCase):
