@@ -79,6 +79,7 @@ class RichTextFormTests(TestCase):
         self.assertEqual(form.fields["introduction"].label, "Casusinformatie")
         self.assertEqual(form.cleaned_data["introduction"], "<h3>Leerdoelen</h3><p>Doel</p>")
         self.assertNotIn("context", PatientForm().fields)
+        self.assertNotIn("reference", PatientForm().fields)
 
     def test_dossier_descriptions_and_instructions_use_the_editor(self):
         for form, names in (
@@ -320,12 +321,12 @@ class TeacherRichTextTests(TestCase):
 
     def test_new_patient_and_case_store_sanitized_case_information(self):
         self.client.post(reverse("dossier:teacher_case_create"), {
-            "patient-name": "Nieuw, Nina", "patient-reference": "TR-NEW", "patient-gender": "female",
+            "patient-name": "Nieuw, Nina", "patient-gender": "female",
             "case-title": "Nieuwe casus", "case-education": str(self.education.id),
             "case-course": "Vroedkunde",
             "case-introduction": "<p>Context <img src=x onerror=alert(1)></p><script>x()</script>",
         })
-        case = Case.objects.get(patient__reference="TR-NEW")
+        case = Case.objects.get(patient__name="Nieuw, Nina")
         self.assertEqual(case.introduction, '<p>Context <img src="x"></p>')
 
     def test_dossier_template_description_and_new_module_texts_are_sanitized(self):

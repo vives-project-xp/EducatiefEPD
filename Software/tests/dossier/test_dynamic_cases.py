@@ -60,11 +60,11 @@ class DynamicCaseTests(TestCase):
             seed_key="vroedkunde-anamnese",
         )
         response = self.client.post(reverse("dossier:teacher_case_create"), {
-            "patient-name": "Fictieve patiënt", "patient-reference": "DYNAMIC-POST",
+            "patient-name": "Fictieve patiënt",
             "patient-gender": "unknown", "case-title": "Nieuwe casus",
             "case-education": self.education.pk, "case-course": "Zorg",
         })
-        case = Case.objects.get(patient__reference="DYNAMIC-POST")
+        case = Case.objects.get(patient__name="Fictieve patiënt")
         self.assertRedirects(response, reverse("dossier:teacher_case", args=[case.pk]))
         self.assertFalse(case.modules.exists())
         self.assertEqual(LibraryTemplate.objects.count(), 1)

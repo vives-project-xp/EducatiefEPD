@@ -7,7 +7,7 @@
     <div>
       <p class="eyebrow">{{ case.course }}</p>
       <h1>{{ case.title }}</h1>
-      <p>{{ case.patient.name }} · {{ case.patient.reference }}</p>
+      <p>{{ case.patient.name }}</p>
     </div>
     <div class="header-actions"><span class="state status-{{ case.status }}">{{ case.get_status_display }}</span>
       <a class="outline" href="{% url 'dossier:teacher_case_edit' case.id %}">Patiënt aanpassen</a>

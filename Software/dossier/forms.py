@@ -1,4 +1,5 @@
 import json
+from uuid import uuid4
 
 from django import forms
 from django.utils.text import slugify
@@ -41,16 +42,24 @@ class RichTextCleanMixin:
 class PatientForm(forms.ModelForm):
     class Meta:
         model = Patient
-        fields = ["name", "reference", "birth_date", "gender", "image"]
+        fields = ["name", "birth_date", "gender", "image"]
         labels = {
-            "name": "Naam patiënt", "reference": "Fictieve referentie",
-            "birth_date": "Geboortedatum", "gender": "Geslacht",
+            "name": "Naam patiënt", "birth_date": "Geboortedatum", "gender": "Geslacht",
             "image": "Patiëntafbeelding",
         }
         widgets = {
             "birth_date": forms.DateInput(attrs={"type": "date"}),
             "image": PatientImageInput(attrs={"accept": "image/*"}),
         }
+
+    def save(self, commit=True):
+        patient = super().save(commit=False)
+        if not patient.reference:
+            patient.reference = f"AUTO-{uuid4().hex}"
+        if commit:
+            patient.save()
+            self.save_m2m()
+        return patient
 
     def clean_image(self):
         upload = self.cleaned_data.get("image")

@@ -767,14 +767,14 @@ class EpdWorkflowTests(TestCase):
     def test_teacher_can_create_patient_and_case_without_automatic_modules(self):
         self.client.login(username="teacher", password="testpass")
         response = self.client.post(reverse("dossier:teacher_case_create"), {
-            "patient-name": "Voorbeeld, Vera", "patient-reference": "TEST-002",
+            "patient-name": "Voorbeeld, Vera",
             "patient-birth_date": "", "patient-gender": "female",
             "patient-image": "",
             "case-title": "Nieuwe casus", "case-education": str(self.education.id),
             "case-course": "Zorgkunde",
             "case-introduction": "<p>Context, inleiding en leerdoelen</p>",
         })
-        created = Case.objects.get(patient__reference="TEST-002")
+        created = Case.objects.get(patient__name="Voorbeeld, Vera")
         self.assertRedirects(response, reverse("dossier:teacher_case", args=[created.id]))
         self.assertEqual(created.status, Case.Status.DRAFT)
         self.assertEqual(created.modules.count(), 0)
