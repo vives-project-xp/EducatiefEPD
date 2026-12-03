@@ -5,6 +5,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 
+from .function_types import FUNCTION_TYPE_CHOICES
 
 class Education(models.Model):
     name = models.CharField(max_length=120, unique=True)
@@ -89,7 +90,7 @@ class Patient(models.Model):
     gender = models.CharField(
         max_length=20, choices=Gender.choices, default=Gender.UNKNOWN, blank=True
     )
-    image = models.ImageField(upload_to=patient_image_path, blank=True)
+    image = models.ImageField(upload_to=patient_image_path, max_length=240, blank=True)
     context = models.CharField(max_length=280, blank=True)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -206,6 +207,25 @@ class LibraryTemplate(models.Model):
         return f"{self.title} (v{self.version})"
 
 
+class LibraryTemplateFunction(models.Model):
+    template = models.ForeignKey(
+        LibraryTemplate, on_delete=models.CASCADE, related_name="function_links"
+    )
+    function = models.ForeignKey(
+        "FunctionDefinition", on_delete=models.CASCADE, related_name="template_links"
+    )
+    position = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["position", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["template", "function"], name="unique_library_template_function"
+            )
+        ]
+
+
 class LibraryDossier(models.Model):
     class Status(models.TextChoices):
         ACTIVE = "active", "Actief"
@@ -265,6 +285,13 @@ class FunctionDefinition(models.Model):
     kind = models.CharField(max_length=16, choices=Kind.choices)
     std = models.BooleanField(default=False)
     locked = models.BooleanField(default=False)
+    locked_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="locked_functions",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     deleted_at = models.DateTimeField(null=True, blank=True)
 
@@ -291,19 +318,21 @@ class ManagedForm(models.Model):
 
 
 class ManagedQuestion(models.Model):
-    class FieldType(models.TextChoices):
-        IMAGE = "image", "Afbeelding weergeven"
-        LINK = "link", "Hyperlink"
-        INFO = "info", "Toelichting"
-        IMAGE_UPLOAD = "imageUpload", "Afbeelding uploaden"
-        FILE_UPLOAD = "fileUpload", "Bestand uploaden"
-        DATE = "date", "Datum"
-        DATETIME = "dateTime", "Datum en tijd"
-        NUMBER = "number", "Getal"
-        MATRIX = "matrix", "Matrix (maximaal 2)"
-        MULTIPLE_CHOICE = "multipleChoice", "Meerkeuze"
-        TEXT = "text", "Tekst"
-        TIME = "time", "Tijd"
+    class FieldType:
+        IMAGE = "image"
+        LINK = "link"
+        INFO = "info"
+        IMAGE_UPLOAD = "imageUpload"
+        FILE_UPLOAD = "fileUpload"
+        DATE = "date"
+        DATETIME = "dateTime"
+        NUMBER = "number"
+        MATRIX = "matrix"
+        MULTIPLE_CHOICE = "multipleChoice"
+        TEXT = "text"
+        OBSERVATION = "observation"
+        values = tuple(key for key, _ in FUNCTION_TYPE_CHOICES)
+        choices = FUNCTION_TYPE_CHOICES
 
     form = models.ForeignKey(ManagedForm, on_delete=models.CASCADE, related_name="questions")
     position = models.PositiveIntegerField(default=0)
@@ -314,9 +343,10 @@ class ManagedQuestion(models.Model):
     options = models.JSONField(default=list, blank=True)
     columns = models.JSONField(default=list, blank=True)
     rows = models.JSONField(default=list, blank=True)
+    matrix_definition = models.JSONField(default=dict, blank=True)
     url = models.URLField(max_length=1000, blank=True)
     button_text = models.CharField(max_length=180, blank=True)
-    image = models.ImageField(blank=True)
+    image = models.TextField(blank=True)
     caption = models.CharField(max_length=280, blank=True)
     explanation = models.TextField(blank=True)
 
@@ -353,6 +383,22 @@ class Module(models.Model):
 
     def __str__(self):
         return f"{self.case}: {self.title}"
+
+
+class CaseFunctionSnapshot(models.Model):
+    module = models.ForeignKey(
+        Module, on_delete=models.CASCADE, related_name="function_snapshots"
+    )
+    source_function_id = models.PositiveIntegerField(null=True, blank=True)
+    active = models.BooleanField(default=True)
+    title = models.CharField(max_length=180)
+    kind = models.CharField(max_length=16)
+    position = models.PositiveIntegerField(default=0)
+    definition = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["position", "id"]
 
 
 class FieldDefinition(models.Model):
@@ -473,6 +519,15 @@ class StudentCase(models.Model):
     started_at = models.DateTimeField(auto_now_add=True)
     submitted_at = models.DateTimeField(null=True, blank=True)
     reviewed_at = models.DateTimeField(null=True, blank=True)
+    final_feedback = models.TextField(blank=True)
+    final_feedback_at = models.DateTimeField(null=True, blank=True)
+    final_feedback_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name="+",
+        null=True,
+        blank=True,
+    )
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -543,6 +598,37 @@ class AssignmentSubmission(models.Model):
             self.position = self.assignment.position
 
 
+class AssignmentReview(models.Model):
+    """Eén beoordelingsronde van een opdracht, met het antwoord van dat moment."""
+
+    submission = models.ForeignKey(
+        AssignmentSubmission, on_delete=models.CASCADE, related_name="reviews"
+    )
+    round = models.PositiveIntegerField()
+    answer = models.TextField(blank=True)
+    status = models.CharField(max_length=20, choices=AssignmentSubmission.Status.choices)
+    feedback = models.TextField(blank=True)
+    reviewer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name="epd_assignment_reviews",
+        null=True,
+        blank=True,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["round", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["submission", "round"], name="unique_assignment_review_round"
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.submission} - beoordeling {self.round}"
+
+
 class ModuleResponse(models.Model):
     class Status(models.TextChoices):
         CONCEPT = "concept", "Concept"
@@ -550,6 +636,9 @@ class ModuleResponse(models.Model):
 
     student_case = models.ForeignKey(
         StudentCase, on_delete=models.CASCADE, related_name="module_responses"
+    )
+    source_template_id_snapshot = models.PositiveIntegerField(
+        null=True, blank=True, editable=False
     )
     module = models.ForeignKey(
         Module,
@@ -564,6 +653,19 @@ class ModuleResponse(models.Model):
     schema = models.JSONField(default=list, blank=True)
     position = models.PositiveIntegerField(default=0)
     data = models.JSONField(default=dict, blank=True)
+    source_data = models.JSONField(default=dict, blank=True)
+    feedback = models.TextField(blank=True)
+    feedback_at = models.DateTimeField(null=True, blank=True)
+    feedback_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name="+",
+        null=True,
+        blank=True,
+    )
+    # Docent vraagt de student deze registratie aan te passen; heropent de
+    # studentversie en wordt gewist zodra de student het dossier opnieuw indient.
+    revision_requested = models.BooleanField(default=False)
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.CONCEPT)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -587,6 +689,12 @@ class ModuleResponse(models.Model):
     @property
     def display_name(self):
         return f"{self.author_name} – {timezone.localtime(self.created_at):%d-%m-%Y %H:%M}"
+
+    @property
+    def module_key(self):
+        """Sleutel van de dossiermodule in URL's (?module=...); een losgekoppelde
+        registratie (module verwijderd) is een eigen onderdeel."""
+        return str(self.module_id) if self.module_id is not None else f"los-{self.id}"
 
     def hydrate_from_source(self):
         if self.module:
