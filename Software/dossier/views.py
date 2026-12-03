@@ -116,6 +116,7 @@ from .workgroups import (
     record_registration_change,
     start_group_case,
 )
+from .user_display import user_display_label
 
 logger = logging.getLogger(__name__)
 
@@ -146,8 +147,7 @@ def can_manage_library_template(user, template):
 def function_lock_owner_name(function):
     if not function.locked_by_id:
         return "onbekende gebruiker"
-    owner = function.locked_by
-    return owner.get_full_name().strip() or owner.get_username()
+    return user_display_label(function.locked_by)
 
 
 def function_is_locked_for_user(user, function):
@@ -1541,7 +1541,7 @@ def library_function_changes(module):
 
 def case_students(case):
     """Studenten met toegang tot de casus via de gekoppelde lesgroepen."""
-    return get_user_model().objects.filter(
+    return get_user_model().objects.select_related("epd_profile").filter(
         epd_profile__role=Profile.Role.STUDENT,
         epd_teaching_groups__cases=case,
     ).distinct().order_by("first_name", "last_name", "username")
@@ -1554,7 +1554,7 @@ def case_progress_rows(case):
     individual_cases = {item.student_id: item for item in student_cases if item.student_id}
     group_cases = {item.work_group_id: item for item in student_cases if item.work_group_id}
     work_groups = list(
-        case.work_groups.prefetch_related("memberships__student")
+        case.work_groups.prefetch_related("memberships__student__epd_profile")
     )
     grouped_student_ids = set()
     for group in work_groups:

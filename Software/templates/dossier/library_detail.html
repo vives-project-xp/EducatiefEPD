@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
 {% block title %}{{ template_item.title }} | Bibliotheek{% endblock %}
 {% block content %}
-{% load static %}
+{% load static epd_filters %}
 <main class="teacher-shell narrow library-editor" data-library-detail>
   <header class="page-bar">
     <div>
@@ -20,7 +20,7 @@
         <small>{{ link.function.get_kind_display }}{% if link.function.std %} · Standaard{% endif %}</small>
         <strong>{{ link.function.title }}</strong>
         {% if link.function.locked and not link.function.std %}
-        <small>Vergrendeld door {% if link.function.locked_by %}{{ link.function.locked_by.get_full_name|default:link.function.locked_by.username }}{% else %}onbekende gebruiker{% endif %}</small>
+        <small>Vergrendeld door {% if link.function.locked_by %}{{ link.function.locked_by|user_display_label }}{% else %}onbekende gebruiker{% endif %}</small>
         {% endif %}
       </div>
       <div class="row-actions">

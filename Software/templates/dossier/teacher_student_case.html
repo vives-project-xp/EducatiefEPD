@@ -34,7 +34,7 @@
             {% for row in contributions.members %}
               <tr>
                 <th scope="row">{{ row.name }}{% if not row.is_member %} <small class="muted">(niet meer in groep)</small>{% endif %}</th>
-                <td><span class="share-bar" aria-hidden="true"><span style="width: {{ row.share }}%"></span></span> {{ row.share }}%</td>
+                <td><progress class="share-bar" aria-hidden="true" max="100" value="{{ row.share }}"></progress> {{ row.share }}%</td>
                 <td>+{{ row.chars_added }} / −{{ row.chars_removed }}</td>
                 <td>{{ row.registrations_created }}</td>
                 <td>{{ row.registration_edits }}</td>
@@ -52,7 +52,7 @@
             {% for item in contributions.timeline %}
               <li>
                 <time>{{ item.created_at|date:"d-m-Y H:i" }}</time>
-                <strong>{{ item.author_name }}</strong>
+                <strong>{% if item.author %}{{ item.author|user_display_label }}{% else %}{{ item.author_name }}{% endif %}</strong>
                 {{ item.get_action_display }} {{ item.get_kind_display|lower }} <em>{{ item.target_title }}</em>
                 {% if item.field_labels %}<span class="muted">({{ item.field_labels|join:", " }})</span>{% endif %}
                 {% if item.chars_added or item.chars_removed %}<span class="muted">+{{ item.chars_added }} / −{{ item.chars_removed }}</span>{% endif %}
@@ -103,7 +103,7 @@
                 Vorige beoordeling{% if submission.latest_review %}: {{ submission.latest_review.get_status_display }}{% elif submission.status in 'approved,resubmit' %}: {{ submission.get_status_display }}{% endif %}
               </strong>
               {% if submission.latest_review %}
-                <small>{{ submission.latest_review.created_at|date:"d-m-Y H:i" }}{% if submission.latest_review.reviewer %} · {{ submission.latest_review.reviewer.get_full_name|default:submission.latest_review.reviewer.username }}{% endif %}</small>
+                <small>{{ submission.latest_review.created_at|date:"d-m-Y H:i" }}{% if submission.latest_review.reviewer %} · {{ submission.latest_review.reviewer|user_display_label }}{% endif %}</small>
               {% elif submission.reviewed_at %}
                 <small>{{ submission.reviewed_at|date:"d-m-Y H:i" }}</small>
               {% endif %}
@@ -119,7 +119,7 @@
               {% for review in submission.earlier_reviews %}
                 <div class="review-history-item">
                   <strong>Beoordeling {{ review.round }}: {{ review.get_status_display }}</strong>
-                  <small>{{ review.created_at|date:"d-m-Y H:i" }}{% if review.reviewer %} · {{ review.reviewer.get_full_name|default:review.reviewer.username }}{% endif %}</small>
+                  <small>{{ review.created_at|date:"d-m-Y H:i" }}{% if review.reviewer %} · {{ review.reviewer|user_display_label }}{% endif %}</small>
                   <span class="answer-label">Antwoord op dat moment</span>
                   <div class="student-answer">{{ review.answer|default:'Nog niet ingevuld'|rich_html }}</div>
                   {% if review.feedback %}
@@ -208,7 +208,7 @@
               {{ registration.feedback_form.revision_requested.label }}
             </label>
             {% if registration.feedback_at %}
-              <small class="muted">Laatst bewaard {{ registration.feedback_at|date:"d-m-Y H:i" }}{% if registration.feedback_by %} · {{ registration.feedback_by.get_full_name|default:registration.feedback_by.username }}{% endif %}</small>
+              <small class="muted">Laatst bewaard {{ registration.feedback_at|date:"d-m-Y H:i" }}{% if registration.feedback_by %} · {{ registration.feedback_by|user_display_label }}{% endif %}</small>
             {% endif %}
             <div class="review-actions">
               <button class="outline button">Feedback bewaren</button>
@@ -232,7 +232,7 @@
           {{ final_feedback_form.final_feedback.errors }}
         </div>
         {% if student_case.final_feedback_at %}
-          <small class="muted">Laatst bewaard {{ student_case.final_feedback_at|date:"d-m-Y H:i" }}{% if student_case.final_feedback_by %} · {{ student_case.final_feedback_by.get_full_name|default:student_case.final_feedback_by.username }}{% endif %}</small>
+          <small class="muted">Laatst bewaard {{ student_case.final_feedback_at|date:"d-m-Y H:i" }}{% if student_case.final_feedback_by %} · {{ student_case.final_feedback_by|user_display_label }}{% endif %}</small>
         {% endif %}
         <div class="review-actions">
           <button class="primary button">Algemene feedback bewaren</button>

@@ -6,6 +6,7 @@ from django.db import models
 from django.utils import timezone
 
 from .function_types import FUNCTION_TYPE_CHOICES
+from .user_display import user_display_label
 
 class Education(models.Model):
     name = models.CharField(max_length=120, unique=True)
@@ -185,9 +186,7 @@ class Case(models.Model):
 
 
 def user_display_name(user):
-    if user is None:
-        return "Onbekend"
-    return user.get_full_name().strip() or user.get_username()
+    return user_display_label(user) or "Onbekend"
 
 
 class WorkGroup(models.Model):
@@ -818,7 +817,7 @@ class ModuleResponse(models.Model):
     @property
     def author_name(self):
         if self.created_by:
-            return self.created_by.get_full_name() or self.created_by.get_username()
+            return user_display_label(self.created_by)
         if self.student_case.work_group_id is not None:
             return "Groep"
         return "Onbekend"
