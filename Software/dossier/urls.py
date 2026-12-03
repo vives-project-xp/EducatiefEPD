@@ -25,6 +25,7 @@ urlpatterns = [
     path("docent/casus/nieuw/", views.teacher_case_create, name="teacher_case_create"),
     path("docent/casus/<int:case_id>/", views.teacher_case, name="teacher_case"),
     path("docent/casus/<int:case_id>/groepen/", views.teacher_case_groups, name="teacher_case_groups"),
+    path("docent/casus/<int:case_id>/werkgroepen/", views.teacher_case_work_groups, name="teacher_case_work_groups"),
     path("docent/casus/<int:case_id>/bibliotheek/", views.teacher_case_add_template, name="teacher_case_add_template"),
     path("docent/casus/<int:case_id>/dossiersjabloon/", views.teacher_case_add_dossier, name="teacher_case_add_dossier"),
     path("docent/casus/<int:case_id>/bewerken/", views.teacher_case_edit, name="teacher_case_edit"),

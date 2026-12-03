@@ -55,6 +55,9 @@
         <p class="eyebrow">{{ selected.title|default:student_case.course }}</p>
         <h1>{{ page_title }}</h1>
         <p>{{ student_case.patient_context }}</p>
+        {% if student_case.is_group %}
+          <p class="work-group-line"><strong>Groepsdossier · {{ student_case.work_group.name }}</strong> {{ student_case.work_group.member_names }}</p>
+        {% endif %}
       </div>
       <div class="header-actions">
         <a class="back" href="{% url 'dossier:case_detail' case_id=case.id %}">← Deze casus</a>
@@ -118,8 +121,12 @@
               {% csrf_token %}
               <input type="hidden" name="module" value="{{ selected.meta_key }}">
               <input type="hidden" name="registratie" value="{{ selected_registration.id }}">
+              <input type="hidden" name="versie" value="{{ selected_registration.revision }}" data-registration-revision>
               <input type="hidden" name="function" value="{{ selected_function_id|default:'' }}">
               <input type="hidden" name="form" value="{{ active_form_key|default:'' }}">
+              {% if student_case.is_group and selected_registration.updated_by_name %}
+                <p class="muted last-edited">Laatst gewijzigd door {{ selected_registration.updated_by_name }} · {{ selected_registration.updated_at|date:"d-m-Y H:i" }}</p>
+              {% endif %}
               {% if not form_locked and selected_registration.kind != 'information' %}
                 <p class="muted">Je kunt onvolledige invoer bewaren. Velden met * zijn verplicht bij het indienen van het volledige dossier. Bewaren slaat ook ingevulde observaties op.</p>
               {% endif %}

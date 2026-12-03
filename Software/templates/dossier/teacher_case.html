@@ -54,6 +54,99 @@
       <button class="outline button">Toewijzing bewaren</button>
     </form>
   </section>
+  <section class="editor-section work-groups" id="werkgroepen">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">Werkvorm</p>
+        <h2>{% if case.is_group_work %}Groepsopdracht: werkgroepen{% else %}Individueel of in groep{% endif %}</h2>
+      </div>
+      <form method="post" action="{% url 'dossier:teacher_case_work_groups' case.id %}" class="work-mode-form">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="set_mode">
+        {% if case.is_group_work %}
+          <input type="hidden" name="work_mode" value="individual">
+          <button class="outline button" {% if group_case_count %}disabled title="Er zijn al groepsdossiers gestart."{% endif %}>Terug naar individueel</button>
+        {% else %}
+          <input type="hidden" name="work_mode" value="group">
+          <button class="outline button">Maak er een groepsopdracht van</button>
+        {% endif %}
+      </form>
+    </div>
+    {% if not case.is_group_work %}
+      <p>Elke student werkt nu in een eigen studentversie. Bij een groepsopdracht werken studenten per werkgroep samen in één gedeeld dossier, en zie je bij de beoordeling wie wat invulde.</p>
+    {% else %}
+      <p>Leden van een werkgroep delen één dossier. Studenten die nog niet zijn ingedeeld, kunnen de casus niet openen.</p>
+      <form method="post" action="{% url 'dossier:teacher_case_work_groups' case.id %}" class="editor-form work-group-create">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="create">
+        <label for="new_work_group_name">Nieuwe werkgroep</label>
+        <input id="new_work_group_name" name="name" maxlength="120" required placeholder="bv. Groep {{ work_groups|length|add:1 }}">
+        <button class="primary button">Werkgroep aanmaken</button>
+      </form>
+      {% if unassigned_students %}
+        <p class="muted">Nog niet ingedeeld: {% for student in unassigned_students %}{{ student.get_full_name|default:student.username }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+      {% endif %}
+      <div class="work-group-list">
+        {% for group in work_groups %}
+          <article class="work-group-card">
+            <header>
+              <form method="post" action="{% url 'dossier:teacher_case_work_groups' case.id %}" class="work-group-rename">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="rename">
+                <input type="hidden" name="group_id" value="{{ group.id }}">
+                <label class="visually-hidden" for="work_group_name_{{ group.id }}">Naam werkgroep</label>
+                <input id="work_group_name_{{ group.id }}" name="name" value="{{ group.name }}" maxlength="120" required>
+                <button class="text-button">Hernoemen</button>
+              </form>
+              {% if group.started_case %}
+                <a class="state status-{{ group.started_case.status }}" href="{% url 'dossier:teacher_student_case' group.started_case.id %}">{{ group.started_case.get_status_display }}</a>
+              {% else %}
+                <form method="post" action="{% url 'dossier:teacher_case_work_groups' case.id %}" onsubmit="return confirm('Werkgroep {{ group.name|escapejs }} verwijderen?');">
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="delete">
+                  <input type="hidden" name="group_id" value="{{ group.id }}">
+                  <button class="text-button danger">Verwijderen</button>
+                </form>
+              {% endif %}
+            </header>
+            <ul class="work-group-members">
+              {% for member in group.members %}
+                <li>
+                  <span>{{ member.get_full_name|default:member.username }}</span>
+                  <form method="post" action="{% url 'dossier:teacher_case_work_groups' case.id %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="remove_member">
+                    <input type="hidden" name="group_id" value="{{ group.id }}">
+                    <input type="hidden" name="student_id" value="{{ member.id }}">
+                    <button class="text-button danger" aria-label="{{ member.get_full_name|default:member.username }} uit {{ group.name }} halen">Uit groep</button>
+                  </form>
+                </li>
+              {% empty %}
+                <li class="muted">Nog geen leden.</li>
+              {% endfor %}
+            </ul>
+            {% if unassigned_students %}
+              <form method="post" action="{% url 'dossier:teacher_case_work_groups' case.id %}" class="work-group-add">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="add_member">
+                <input type="hidden" name="group_id" value="{{ group.id }}">
+                <label class="visually-hidden" for="work_group_add_{{ group.id }}">Student toevoegen aan {{ group.name }}</label>
+                <select id="work_group_add_{{ group.id }}" name="student_id" required>
+                  <option value="">Student toevoegen…</option>
+                  {% for student in unassigned_students %}
+                    <option value="{{ student.id }}">{{ student.get_full_name|default:student.username }}</option>
+                  {% endfor %}
+                </select>
+                <button class="outline button">Toevoegen</button>
+              </form>
+            {% endif %}
+          </article>
+        {% empty %}
+          <p class="empty-state">Nog geen werkgroepen. Maak hierboven een eerste groep aan.</p>
+        {% endfor %}
+      </div>
+    {% endif %}
+  </section>
   {% if module_changes %}
     <div class="library-removal-popup" role="dialog" aria-modal="true" aria-labelledby="library-changes-title">
       <div class="library-removal-popup-content">
@@ -194,27 +287,27 @@
       <div>
         <p class="eyebrow">Opvolging</p>
         <h2>Studentenversies</h2>
-      </div><span>{{ students|length }} studenten</span>
+      </div><span>{{ students|length }} {% if case.is_group_work %}versies{% else %}studenten{% endif %}</span>
     </div>
     <div class="progress-table">
       {% for item in students %}
         {% if item.student_case %}
           <a href="{% url 'dossier:teacher_student_case' item.student_case.id %}">
-            <strong>{{ item.student.get_full_name|default:item.student.username }}</strong>
+            <strong>{{ item.label }}{% if item.members %} <small class="muted">{{ item.members }}</small>{% endif %}</strong>
             <span>{{ item.status }}</span>
             <span>{{ item.progress }}%</span>
             <time>{{ item.student_case.updated_at|date:'d/m/Y H:i' }}</time>
           </a>
         {% else %}
           <div class="progress-table-row">
-            <strong>{{ item.student.get_full_name|default:item.student.username }}</strong>
+            <strong>{{ item.label }}{% if item.members %} <small class="muted">{{ item.members }}</small>{% endif %}</strong>
             <span>{{ item.status }}</span>
             <span>{{ item.progress }}%</span>
             <time>-</time>
           </div>
         {% endif %}
       {% empty %}
-        <p class="empty-state">Geen studenten in de gekoppelde lesgroepen.</p>
+        <p class="empty-state">{% if case.is_group_work %}Nog geen werkgroepen of studenten in de gekoppelde lesgroepen.{% else %}Geen studenten in de gekoppelde lesgroepen.{% endif %}</p>
       {% endfor %}
     </div>
   </section>

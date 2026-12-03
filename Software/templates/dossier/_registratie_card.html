@@ -4,7 +4,7 @@
     <div>
       <p class="eyebrow">{{ registration.get_kind_display }}</p>
       <h3>{{ registration.title }}</h3>
-      <p class="muted">Door {{ registration.display_name }}</p>
+      <p class="muted">Door {{ registration.display_name }}{% if student_case.is_group and registration.updated_by_name %} · laatst gewijzigd door {{ registration.updated_by_name }}{% endif %}</p>
     </div>
     <div class="registration-head-actions">
       <span class="badge {% if registration.status == 'published' %}badge-published{% else %}badge-concept{% endif %}">{{ registration.get_status_display }}</span>

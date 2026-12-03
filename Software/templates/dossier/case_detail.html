@@ -5,8 +5,11 @@
 <main class="case-viewer">
   <header class="viewer-header">
     <div>
-      <p class="eyebrow">{{ student_case.get_status_display }}</p>
+      <p class="eyebrow">{{ student_case.get_status_display }}{% if student_case.is_group %} · Groepsopdracht{% endif %}</p>
       <h1>{{ student_case.case_title }}</h1>
+      {% if student_case.is_group %}
+        <p class="work-group-line"><strong>{{ student_case.work_group.name }}</strong> {{ student_case.work_group.member_names }}</p>
+      {% endif %}
     </div>
     <a href="{% url 'dossier:home' %}" aria-label="Terug naar casussen">×</a>
   </header>
@@ -23,8 +26,19 @@
         <form method="post" class="answer-form">
           {% csrf_token %}
           <input type="hidden" name="assignment" value="{{ selected.id }}">
-          <label for="answer">Jouw uitwerking</label>
+          <input type="hidden" name="revision" value="{{ selected.revision }}">
+          <label for="answer">{% if student_case.is_group %}Uitwerking van de groep{% else %}Jouw uitwerking{% endif %}</label>
           <textarea id="answer" name="answer" class="js-tinymce" rows="10" {% if student_case.locked or selected.status == 'submitted' or selected.status == 'approved' %}disabled{% endif %}>{{ selected.answer }}</textarea>
+          {% if student_case.is_group and selected.updated_by_name %}
+            <small class="muted last-edited">Laatst gewijzigd door {{ selected.updated_by_name }} · {{ selected.updated_at|date:"d-m-Y H:i" }}</small>
+          {% endif %}
+          {% if conflict_answer is not None %}
+            <div class="conflict-copy" role="alert">
+              <strong>Jouw niet-bewaarde tekst</strong>
+              <p class="muted">Hierboven staat de nieuwste versie van je groep. Neem over wat je wilt behouden en bewaar opnieuw.</p>
+              <div class="student-answer">{{ conflict_answer|default:'(leeg)'|rich_html }}</div>
+            </div>
+          {% endif %}
           {% if selected.feedback %}
             <div class="feedback">
               <strong>Feedback docent</strong>
@@ -120,7 +134,11 @@
       {% if not student_case.locked %}
         <form method="post" action="{% url 'dossier:submit_student_case' case.id %}" class="submit-case">
           {% csrf_token %}
-          <button class="outline button">Volledig dossier indienen</button>
+          {% if student_case.is_group %}
+            <button class="outline button" onclick="return confirm('Je dient het dossier in namens de hele groep. Daarna kan niemand van de groep het nog wijzigen. Doorgaan?');">Groepsdossier indienen</button>
+          {% else %}
+            <button class="outline button">Volledig dossier indienen</button>
+          {% endif %}
         </form>
       {% endif %}
     </aside>
