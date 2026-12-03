@@ -390,18 +390,88 @@ def registration_is_empty(response):
 
 
 @transaction.atomic
+def case_detail_values(case):
+    """De casusgegevens die een studentversie als eigen kopie toont."""
+    return {
+        "case_title": case.title,
+        "course": case.course,
+        "introduction": case.introduction,
+        "patient_name": case.patient.name,
+        "patient_reference": case.patient.reference,
+        "patient_image": case.patient.image.url if case.patient.image else "",
+    }
+
+
+def synchronize_case_details(student_case):
+    """Neemt gewijzigde casus- en patiëntgegevens over in de studentversie."""
+    values = case_detail_values(student_case.case)
+    changed_fields = [
+        name for name, value in values.items() if getattr(student_case, name) != value
+    ]
+    if not changed_fields:
+        return False
+    for name in changed_fields:
+        setattr(student_case, name, values[name])
+    student_case.save(update_fields=changed_fields)
+    return True
+
+
+def _untouched_submission(submission):
+    return (
+        submission.status == AssignmentSubmission.Status.TODO
+        and not (submission.answer or "").strip()
+        and not (submission.feedback or "").strip()
+        and submission.submitted_at is None
+        and submission.reviewed_at is None
+        and not submission.reviews.exists()
+    )
+
+
+@transaction.atomic
+def propagate_case_changes(case):
+    """Werkt na een docentwijziging meteen alle studentversies van een
+    gepubliceerde casus bij. Ingediende of beoordeelde versies blijven
+    ongewijzigd. Geeft (bijgewerkt, vergrendeld) terug, of None als de casus
+    niet gepubliceerd is."""
+    if case.status != Case.Status.PUBLISHED:
+        return None
+    updated = locked = 0
+    # Bewust niet via case.student_cases: de casus van de view kan vooraf
+    # opgehaalde (en nu verouderde) opdrachten en modules in het geheugen hebben.
+    student_cases = (
+        StudentCase.objects.select_for_update()
+        .filter(case_id=case.pk)
+        .select_related("case__patient")
+        .order_by("pk")
+    )
+    for student_case in student_cases:
+        if student_case.locked:
+            locked += 1
+            continue
+        synchronize_student_case(student_case)
+        updated += 1
+    return updated, locked
+
+
 def synchronize_student_case(student_case, *, base_data_module_ids=None):
     if student_case.locked:
         return False
 
     base_data_module_ids = set(base_data_module_ids or ())
-    changed = False
+    changed = synchronize_case_details(student_case)
     assignments = list(student_case.case.assignments.all())
+    all_submissions = list(student_case.assignment_submissions.all())
     submissions = {
         submission.assignment_id: submission
-        for submission in student_case.assignment_submissions.all()
+        for submission in all_submissions
         if submission.assignment_id is not None
     }
+    # Een door de docent verwijderde opdracht verdwijnt ook bij de student,
+    # tenzij er al aan gewerkt is: antwoorden en beoordelingen blijven bewaard.
+    for submission in all_submissions:
+        if submission.assignment_id is None and _untouched_submission(submission):
+            submission.delete()
+            changed = True
     for assignment in assignments:
         submission = submissions.get(assignment.id)
         if submission is None:
