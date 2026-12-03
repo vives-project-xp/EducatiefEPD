@@ -1,3 +1,4 @@
+{% load epd_filters %}
 {% for function in function_forms %}
   <article class="function-viewer {% if function.forms|length > 1 %}has-function-navigation{% endif %}" data-function-viewer data-function-panel="{{ function.id }}" {% if function.active is False %}hidden{% endif %}>
     {% if not student_dossier %}
@@ -18,10 +19,17 @@
             {% if form.show_title %}<h2 id="form-heading-{{ form.key }}">{{ form.title|default:"Naamloos formulier" }}</h2>{% endif %}
             {% for field in form.fields %}
               {% if field.type == 'long_text' %}
+                {% if locked %}
+                  <div class="dynamic-field function-display-field">
+                    <p>{{ field.label }}</p>
+                    <div class="rich-response">{{ field.value|rich_html|default:"–" }}</div>
+                  </div>
+                {% else %}
                 <div class="dynamic-field {% if field.required %}required{% endif %}">
                   <label for="function_{{ field.key }}">{{ field.label }}{% if field.required %}<span class="required-marker" aria-hidden="true"> *</span><span class="visually-hidden"> verplicht</span>{% endif %}</label>
-                  <textarea id="function_{{ field.key }}" name="function_{{ field.key }}" rows="5" class="js-tinymce" {% if locked %}disabled{% endif %}>{{ field.value }}</textarea>
+                  <textarea id="function_{{ field.key }}" name="function_{{ field.key }}" rows="5" class="js-tinymce">{{ field.value }}</textarea>
                 </div>
+                {% endif %}
               {% elif field.type == 'matrix' and field.matrix_payload %}
                 <div class="dynamic-field {% if field.required %}required{% endif %}">
                   <label>{{ field.label }}{% if field.required %}<span class="required-marker" aria-hidden="true"> *</span><span class="visually-hidden"> verplicht</span>{% endif %}</label>

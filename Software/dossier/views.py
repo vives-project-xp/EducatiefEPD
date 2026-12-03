@@ -672,6 +672,16 @@ def prepare_function_forms(snapshots, data, selected_function_id=None, active_fo
     return prepared
 
 
+def prepare_registration_function_view(response, snapshots):
+    """Leesbare weergave van de functies van een registratie (lijst en
+    docentbeoordeling): alle formulieren zijn zichtbaar, niets invulbaar."""
+    prepared = prepare_function_forms(snapshots, response.data)
+    for function in prepared:
+        for form in function["forms"]:
+            form["active"] = True
+    return prepared
+
+
 @login_required
 @require_POST
 @transaction.atomic
@@ -1412,9 +1422,14 @@ def dossier(request, case_id):
 
         failed_form = None
 
+    snapshots_by_key = {entry.key: entry.active_snapshots for entry in entries}
     for response in responses:
         if not hasattr(response, "display_values"):
             response.display_values = prepare_schema_fields(response.schema, response.data)
+        # Functiedata (data["_functions"]) hoort ook in de lijstweergave thuis.
+        response.function_view_forms = prepare_registration_function_view(
+            response, snapshots_by_key.get(response.module_key, [])
+        )
 
     errors = {}
     if failed_form is None and selected_registration and request.GET.get("validate") == "1":
@@ -2646,6 +2661,11 @@ def render_teacher_student_case(request, student_case, *, bound_forms=None):
             contributions["per_response"].get(response.id, []) if contributions else []
         )
         response.display_values = prepare_schema_fields(response.schema, response.data)
+        response.function_view_forms = prepare_registration_function_view(
+            response,
+            [s for s in response.module.function_snapshots.all() if s.active]
+            if response.module else [],
+        )
         response.feedback_form = bound_forms.get(("module", response.id)) or ModuleFeedbackForm(
             initial={"feedback": response.feedback, "revision_requested": response.revision_requested},
             auto_id=f"id_module_%s_{response.id}",

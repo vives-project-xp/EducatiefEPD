@@ -10,7 +10,8 @@ const richTextConfig = {
   menubar: false,
   statusbar: false,
   promotion: false,
-  plugins: 'lists link table image',
+  // autoresize: het tekstvak groeit mee met de inhoud (zoals in ec64903).
+  plugins: 'lists link table image autoresize',
   toolbar: 'undo redo | blocks bold italic forecolor backcolor bullist numlist newdocument | image | importdocx exportdocx',
   color_cols: 5,
   // Eén afbeeldingknop: het venster van TinyMCE met een tabblad "Upload" (en alt-tekst).

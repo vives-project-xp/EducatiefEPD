@@ -48,6 +48,9 @@
       {% else %}<div class="plain-response">{{ field.value|format_field_value:field.type|default:"–" }}</div>{% endif %}
     </div>
   {% empty %}
-    <p class="muted">Deze registratie is nog leeg.</p>
+    {% if not registration.function_view_forms %}
+      <p class="muted">Deze registratie is nog leeg.</p>
+    {% endif %}
   {% endfor %}
+  {% include 'dossier/_function_snapshots.html' with function_forms=registration.function_view_forms locked=True hide_form_navigation=True %}
 </article>
