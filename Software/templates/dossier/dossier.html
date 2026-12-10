@@ -150,12 +150,12 @@
               {% if student_case.is_group and selected_registration.updated_by_name %}
                 <p class="muted last-edited">Laatst gewijzigd door {{ selected_registration.updated_by_name }} · {{ selected_registration.updated_at|date:"d-m-Y H:i" }}</p>
               {% endif %}
-              {% if not form_locked and selected_registration.kind != 'information' %}
+              {% if not form_locked and has_answers %}
                 <p class="muted">Je kunt onvolledige invoer bewaren. Velden met * zijn verplicht bij het indienen van het volledige dossier. Bewaren slaat ook ingevulde observaties op.</p>
               {% endif %}
               {% include 'dossier/_dynamic_fields.html' with locked=form_locked %}
-              {% include 'dossier/_function_snapshots.html' with locked=form_locked function_save=True %}
-              {% if not student_case.locked and selected_registration.kind != 'information' %}
+              {% include 'dossier/_function_snapshots.html' with locked=functions_locked function_save=True %}
+              {% if not student_case.locked and has_answers %}
                 <div class="registration-actions registration-form-actions">
                   {% if selected_registration.status == 'published' %}
                     <p class="muted">Deze registratie is gepubliceerd en kan niet meer worden bewerkt. Zet haar terug naar concept om alsnog te wijzigen.</p>

@@ -4,7 +4,6 @@
 
   const modulesContainer = document.getElementById("new-modules");
   const moduleTemplate = document.getElementById("module-template");
-  const fieldTemplate = document.getElementById("module-field-template");
   const serializedModules = document.getElementById("id_new_modules");
   const moduleOrderInput = document.getElementById("id_existing_module_order");
   const existingModuleCheckboxes = [...form.querySelectorAll('input[name="existing_modules"]')];
@@ -34,49 +33,21 @@
     moduleOrderInput.value = JSON.stringify(selectedModuleOrder);
   }
 
-  const splitLines = (value) => value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
-
-  function setFieldVisibility(fieldset) {
-    const type = fieldset.querySelector('[data-field="type"]').value;
-    fieldset.querySelector(".field-options").hidden = type !== "select";
-    fieldset.querySelector(".field-rows").hidden = type !== "matrix";
-    fieldset.querySelector(".field-columns").hidden = type !== "matrix";
-  }
-
-  function addField(moduleElement, data = {}) {
-    const fragment = fieldTemplate.content.cloneNode(true);
-    const fieldset = fragment.querySelector(".dossier-field-editor");
-    for (const [key, value] of Object.entries(data)) {
-      const control = fieldset.querySelector(`[data-field="${key}"]`);
-      if (control) {
-        if (control.type === "checkbox") control.checked = value === true;
-        else if (Array.isArray(value)) control.value = value.join("\n");
-        else control.value = value;
-      }
-    }
-    fieldset.querySelector(".remove-field").addEventListener("click", () => fieldset.remove());
-    fieldset.querySelector('[data-field="type"]').addEventListener("change", () => {
-      setFieldVisibility(fieldset);
-    });
-    moduleElement.querySelector(".dossier-module-field-list").append(fieldset);
-    setFieldVisibility(fieldset);
-  }
-
   function addModule(data = {}, {startEditors = false} = {}) {
     const fragment = moduleTemplate.content.cloneNode(true);
     const moduleElement = fragment.querySelector(".dossier-module-editor");
     for (const [key, value] of Object.entries(data)) {
+      if (key === "function_ids") continue;
       const control = moduleElement.querySelector(`[data-module="${key}"]`);
       if (control) control.value = value;
+    }
+    for (const checkbox of moduleElement.querySelectorAll('[data-module="function_ids"]')) {
+      checkbox.checked = (data.function_ids || []).map(Number).includes(Number(checkbox.value));
     }
     moduleElement.querySelector(".remove-module").addEventListener("click", () => {
       window.epdRichText?.remove(moduleElement);
       moduleElement.remove();
     });
-    moduleElement.querySelector(".add-field").addEventListener("click", () => {
-      addField(moduleElement);
-    });
-    for (const field of data.fields || []) addField(moduleElement, field);
     modulesContainer.append(moduleElement);
     // Modules die al bij het laden in de pagina staan, krijgt epd-editor.js zelf.
     if (startEditors) window.epdRichText?.init(moduleElement);
@@ -108,25 +79,15 @@
     window.tinymce?.triggerSave();
     const modules = [...modulesContainer.querySelectorAll(".dossier-module-editor")].map((module) => {
       const getModuleValue = (key) => module.querySelector(`[data-module="${key}"]`).value.trim();
-      const fields = [...module.querySelectorAll(".dossier-field-editor")].map((fieldset) => {
-        const getFieldValue = (key) => fieldset.querySelector(`[data-field="${key}"]`);
-        return {
-          label: getFieldValue("label").value.trim(),
-          type: getFieldValue("type").value,
-          help_text: getFieldValue("help_text").value.trim(),
-          required: getFieldValue("required").checked,
-          options: splitLines(getFieldValue("options").value),
-          rows: splitLines(getFieldValue("rows").value),
-          columns: splitLines(getFieldValue("columns").value),
-        };
-      });
       return {
         title: getModuleValue("title"),
         category: getModuleValue("category"),
         description: getModuleValue("description"),
         theme: getModuleValue("theme"),
         instructions: getModuleValue("instructions"),
-        fields,
+        function_ids: [...module.querySelectorAll('[data-module="function_ids"]:checked')].map(
+          (checkbox) => Number(checkbox.value)
+        ),
       };
     });
     serializedModules.value = JSON.stringify(modules);

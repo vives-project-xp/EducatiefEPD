@@ -174,6 +174,9 @@
                 {% if change.removed_functions %}
                   <p>Functie(s) verwijderd: {% for title in change.removed_functions %}<strong>{{ title }}</strong>{% if not forloop.last %}, {% endif %}{% endfor %}</p>
                 {% endif %}
+                {% if change.changed_functions %}
+                  <p>Functie(s) gewijzigd: {% for title in change.changed_functions %}<strong>{{ title }}</strong>{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+                {% endif %}
               </div>
               <div class="library-removal-actions">
                 {% if case.status == 'published' %}
@@ -257,9 +260,33 @@
             </div>
             <b>›</b>
           </a>
+          <div class="row-actions">
+            <form method="post" action="{% url 'dossier:teacher_case_module_delete' case.id module.id %}"
+              onsubmit="return confirm('Module “{{ module.title|escapejs }}” uit deze casus verwijderen?{% if student_versions_exist %} Wat studenten al invulden, blijft bewaard maar kan niet meer gewijzigd worden.{% endif %}')">
+              {% csrf_token %}
+              <button class="text-button danger" type="submit" aria-label="Module {{ module.title }} verwijderen">Verwijder</button>
+            </form>
+          </div>
         </div>
       {% empty %}<p>Nog geen dossiermodules. Kies hierboven een dossiersjabloon of voeg een los bibliotheekonderdeel toe.</p>
       {% endfor %}
+      {% if case_dossiers %}
+        <div class="case-dossier-list">
+          <p class="eyebrow">Dossiersjablonen in deze casus</p>
+          {% for dossier in case_dossiers %}
+            <div class="content-row module-row">
+              <div><strong>{{ dossier.title }}</strong><em>{{ dossier.module_count }} module{{ dossier.module_count|pluralize:"s" }}</em></div>
+              <div class="row-actions">
+                <form method="post" action="{% url 'dossier:teacher_case_dossier_delete' case.id dossier.id %}"
+                  onsubmit="return confirm('Dossiersjabloon “{{ dossier.title|escapejs }}” en zijn {{ dossier.module_count }} module(s) uit deze casus verwijderen?{% if student_versions_exist %} Wat studenten al invulden, blijft bewaard maar kan niet meer gewijzigd worden.{% endif %}')">
+                  {% csrf_token %}
+                  <button class="text-button danger" type="submit" aria-label="Dossiersjabloon {{ dossier.title }} verwijderen">Dossier verwijderen</button>
+                </form>
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
     </section>
     <section class="editor-section">
       <div class="section-heading">

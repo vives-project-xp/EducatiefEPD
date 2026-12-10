@@ -1,5 +1,6 @@
 import re
 from copy import deepcopy
+from dataclasses import dataclass, field as dataclass_field
 from urllib.parse import urlencode, urlparse
 
 from django.db import transaction
@@ -18,7 +19,9 @@ from .models import (
     LibraryDossier,
     LibraryTemplate,
     CaseFunctionSnapshot,
+    FrozenFunctionSnapshot,
     ManagedForm,
+    ManagedQuestion,
     Module,
     ModuleField,
     ModuleResponse,
@@ -28,6 +31,12 @@ from .models import (
 from .matrix import legacy_definition
 
 STUDENT_BASE_DATA_VERSION = "student_base_data_version"
+
+# Vraagtypes in functieformulieren die de student invult (idem views.FUNCTION_ANSWER_TYPES).
+FUNCTION_ANSWER_TYPES = {
+    "text", "number", "date", "dateTime", "time", "multipleChoice", "matrix",
+    "observation", "observatie", "imageUpload", "fileUpload",
+}
 STUDENT_BASE_DATA_HANDLED_VERSION = "student_base_data_handled_version"
 STUDENT_BASE_DATA_APPROVED_VERSION = "student_base_data_approved_version"
 STUDENT_BASE_DATA_APPLIED_VERSION = "student_base_data_applied_version"
@@ -590,6 +599,8 @@ def synchronize_student_case(student_case, *, base_data_module_ids=None):
         for response in module_responses:
             detached = response.module_id is None
             response.module = module
+            if detached:
+                remap_function_answers(response, module)
             if module.pk in base_data_module_ids:
                 merged_data = merge_empty_values(
                     response.data or {}, module.base_data or {}
@@ -656,6 +667,14 @@ def initialize_student_case(student_case, case):
         submission.save()
 
 
+def _template_has_answerable_functions(template):
+    """Heeft een sjabloon minstens één functie met een vraag die de student invult?"""
+    return ManagedQuestion.objects.filter(
+        form__function__in=template.function_links.values("function_id"),
+        field_type__in=FUNCTION_ANSWER_TYPES,
+    ).exists()
+
+
 def _template_module_kind(template, fields):
     kind_map = {
         LibraryTemplate.Category.MODULE: Module.Kind.FORM,
@@ -663,7 +682,11 @@ def _template_module_kind(template, fields):
         LibraryTemplate.Category.MATRIX: Module.Kind.MATRIX,
     }
     kind = kind_map[template.category]
-    if template.category == LibraryTemplate.Category.MODULE and not fields:
+    if (
+        template.category == LibraryTemplate.Category.MODULE
+        and not fields
+        and not _template_has_answerable_functions(template)
+    ):
         kind = Module.Kind.INFORMATION
     return kind
 
@@ -698,6 +721,8 @@ def _synchronize_template_module(template, module, fields=None):
             "rows": deepcopy(source_field.rows),
             "columns": deepcopy(source_field.columns),
             "matrix_definition": deepcopy(source_field.matrix_definition),
+            # Een eigen veld met dezelfde sleutel wordt door de bibliotheek overgenomen.
+            "from_library": True,
         }
         field = existing_fields.get(source_field.key)
         if field is None:
@@ -706,7 +731,9 @@ def _synchronize_template_module(template, module, fields=None):
             for name, value in values.items():
                 setattr(field, name, value)
             field.save(update_fields=list(values))
-    module.fields.exclude(key__in=source_keys).delete()
+    # Alleen velden die uit de bibliotheek kwamen en daar verdwenen zijn, verdwijnen
+    # ook uit de casus. Eigen velden van de casus blijven altijd staan.
+    module.fields.filter(from_library=True).exclude(key__in=source_keys).delete()
     return module
 
 
@@ -720,42 +747,61 @@ def _function_snapshot_values(link):
         "title": link.function.title,
         "kind": link.function.kind,
         "position": link.position,
-        "definition": {
-            "title": link.function.title,
-            "kind": link.function.kind,
-            "forms": [
-                {
-                    "id": form.id,
-                    "title": form.title,
-                    "position": form.position,
-                    "questions": [
-                        {
-                            "id": question.id,
-                            "fieldType": question.field_type,
-                            "question": question.question,
-                            "unit": question.unit,
-                            "required": question.required,
-                            "options": question.options,
-                            "columns": question.columns,
-                            "rows": question.rows,
-                            "matrixDefinition": deepcopy(question.matrix_definition) or (
-                                legacy_definition(question.rows, question.columns)
-                                if question.field_type == "matrix" else {}
-                            ),
-                            "url": question.url,
-                            "buttonText": question.button_text,
-                            "image": question.image,
-                            "caption": question.caption,
-                            "explanation": question.explanation,
-                            "position": question.position,
-                        }
-                        for question in form.questions.all()
-                    ],
-                }
-                for form in link.function.forms.all()
-            ],
-        },
+        "definition": function_definition(link.function),
     }
+
+
+def function_definition(function):
+    """De inhoud van een functie zoals een casus ze bewaart (CaseFunctionSnapshot)."""
+    return {
+        "title": function.title,
+        "kind": function.kind,
+        "forms": [
+            {
+                "id": form.id,
+                "title": form.title,
+                "position": form.position,
+                "questions": [
+                    {
+                        "id": question.id,
+                        "fieldType": question.field_type,
+                        "question": question.question,
+                        "unit": question.unit,
+                        "required": question.required,
+                        "options": question.options,
+                        "columns": question.columns,
+                        "rows": question.rows,
+                        "matrixDefinition": deepcopy(question.matrix_definition) or (
+                            legacy_definition(question.rows, question.columns)
+                            if question.field_type == "matrix" else {}
+                        ),
+                        "url": question.url,
+                        "buttonText": question.button_text,
+                        "image": question.image,
+                        "caption": question.caption,
+                        "explanation": question.explanation,
+                        "position": question.position,
+                    }
+                    for question in form.questions.all()
+                ],
+            }
+            for form in function.forms.all()
+        ],
+    }
+
+
+def bump_function_templates(function):
+    """Een functie veranderde: elk actief bibliotheekonderdeel dat haar gebruikt
+    krijgt een nieuwe versie, zodat casussen 'Bibliotheek gewijzigd' tonen."""
+    templates = list(
+        LibraryTemplate.objects.select_for_update()
+        .filter(function_links__function=function, status=LibraryTemplate.Status.ACTIVE)
+        .distinct()
+    )
+    for template in templates:
+        template.version += 1
+        template.save(update_fields=["version", "updated_at"])
+    return templates
 
 
 def _template_function_links(template):
@@ -776,12 +822,98 @@ def synchronize_module_to_students(module, *, apply_base_data=False):
         )
 
 
+def active_function_definitions(module):
+    """Kopie van de actieve functieformulieren van een module (zie
+    ModuleResponse.function_definitions)."""
+    return [
+        snapshot.frozen()
+        for snapshot in module.function_snapshots.all()
+        if snapshot.active
+    ]
+
+
+def freeze_function_definitions(responses):
+    """Bewaar in elke registratie de functieformulieren waarop geantwoord werd,
+    bv. bij indienen: latere wijzigingen aan de module veranderen dan niet hoe
+    het ingediende werk getoond wordt."""
+    definitions_by_module = {}
+    for response in responses:
+        module = response.module
+        if module is None:
+            continue
+        if module.pk not in definitions_by_module:
+            definitions_by_module[module.pk] = active_function_definitions(module)
+        definitions = definitions_by_module[module.pk]
+        if response.function_definitions != definitions:
+            response.function_definitions = definitions
+            response.save(update_fields=["function_definitions"])
+
+
+def registration_function_snapshots(response, live_snapshots=None, *, locked=False):
+    """Functieformulieren waarmee een registratie getoond wordt: de bewaarde
+    kopie als de module weg is of de studentversie ingediend is, anders de
+    actieve formulieren van de module."""
+    frozen = response.function_definitions if isinstance(response.function_definitions, list) else []
+    if response.module_id is None or (locked and frozen):
+        return [FrozenFunctionSnapshot(item) for item in frozen]
+    if live_snapshots is None:
+        live_snapshots = [
+            snapshot for snapshot in response.module.function_snapshots.all()
+            if snapshot.active
+        ]
+    return live_snapshots
+
+
+def remap_function_answers(response, module):
+    """Een losgekoppelde registratie komt terug bij een (nieuwe) module van
+    hetzelfde bibliotheekonderdeel: zet antwoorden van de oude functiekopie over
+    naar de nieuwe snapshot van dezelfde functie. Geeft True bij een wijziging."""
+    data = response.data if isinstance(response.data, dict) else {}
+    answers = data.get("_functions")
+    frozen = response.function_definitions if isinstance(response.function_definitions, list) else []
+    if not isinstance(answers, dict) or not answers or not frozen:
+        return False
+    new_ids = {
+        snapshot.source_function_id: snapshot.id
+        for snapshot in module.function_snapshots.all()
+        if snapshot.active and snapshot.source_function_id is not None
+    }
+    old_to_new = {
+        str(item.get("id")): str(new_ids[item.get("source_function_id")])
+        for item in frozen
+        if isinstance(item, dict) and item.get("source_function_id") in new_ids
+    }
+    remapped, moved = {}, {}
+    for key, value in answers.items():
+        snapshot_id, separator, rest = str(key).partition("_")
+        if separator and snapshot_id in old_to_new:
+            moved[f"{old_to_new[snapshot_id]}_{rest}"] = value
+        else:
+            remapped[key] = value
+    for key, value in moved.items():
+        # Een antwoord dat al onder de nieuwe sleutel staat, wint.
+        remapped.setdefault(key, value)
+    if remapped == answers:
+        return False
+    response.data = {**data, "_functions": remapped}
+    return True
+
+
 @transaction.atomic
 def detach_module_responses(module):
-    ModuleResponse.objects.filter(module=module).update(
-        module=None,
-        source_template_id_snapshot=module.source_template_id,
-    )
+    """Koppel registraties los van een module die verwijderd wordt. Antwoorden
+    en een kopie van de functieformulieren blijven bewaard (ingediende versies
+    houden de kopie van het moment van indienen)."""
+    definitions = active_function_definitions(module)
+    responses = ModuleResponse.objects.filter(module=module).select_related("student_case")
+    for response in responses:
+        if not (response.student_case.locked and response.function_definitions):
+            response.function_definitions = definitions
+        response.module = None
+        response.source_template_id_snapshot = module.source_template_id
+        response.save(update_fields=[
+            "module", "source_template_id_snapshot", "function_definitions",
+        ])
 
 
 @transaction.atomic
@@ -831,6 +963,7 @@ def copy_template_to_case(template, case, source_dossier=None):
             required=field.required, position=field.position,
             options=field.options, rows=field.rows, columns=field.columns,
             matrix_definition=deepcopy(field.matrix_definition),
+            from_library=True,
         )
         for field in fields
     ])
@@ -887,9 +1020,20 @@ def synchronize_template_function_snapshots(template, module):
 
         existing_function_ids.add(source_function_id)
         link = next(item for item in links if item.function_id == source_function_id)
+        changed_fields = set()
         if snapshot.position != link.position or source_id_was_missing:
             snapshot.position = link.position
-            snapshot.save(update_fields=["source_function_id", "position"])
+            changed_fields |= {"source_function_id", "position"}
+        # Gewijzigde vragen of instellingen: de snapshot (zelfde id, dus dezelfde
+        # antwoordsleutels) krijgt de actuele inhoud. Ingediend werk toont zijn
+        # eigen kopie (ModuleResponse.function_definitions).
+        values = _function_snapshot_values(link)
+        for name in ("title", "kind", "definition"):
+            if getattr(snapshot, name) != values[name]:
+                setattr(snapshot, name, values[name])
+                changed_fields.add(name)
+        if changed_fields:
+            snapshot.save(update_fields=sorted(changed_fields))
 
     for snapshot in all_snapshots:
         if not snapshot.active and snapshot.source_function_id is not None:
@@ -931,8 +1075,28 @@ def copy_library_dossier_to_case(dossier, case):
     ]
 
 
+@dataclass
+class DossierSyncResult:
+    """Uitkomst van synchronize_dossier_additions_to_cases."""
+
+    added_modules: int = 0
+    # Eigen casussen waaraan nieuwe onderdelen werden toegevoegd.
+    changed_cases: list = dataclass_field(default_factory=list)
+    # Casussen van andere docenten met dit sjabloon als bron: die blijven ongemoeid.
+    other_case_count: int = 0
+    membership_changed: bool = False
+
+
 @transaction.atomic
-def synchronize_dossier_additions_to_cases(dossier, previous_template_ids):
+def synchronize_dossier_additions_to_cases(dossier, previous_template_ids, *, owner):
+    """Neemt een gewijzigd dossiersjabloon over in de casussen van ``owner``.
+
+    Een dossiersjabloon is gedeeld, maar alleen de eigen casussen van wie het
+    sjabloon bewaart veranderen mee: geen toegevoegde onderdelen en geen
+    verwijder- of volgordemeldingen in casussen van collega's. Zij halen nieuwe
+    onderdelen zelf op via 'Dossier uit bibliotheek toevoegen'. Een nieuw
+    onderdeel komt meteen in de eigen casus, zonder wijzigingsvenster.
+    """
     entries = list(
         dossier.module_entries.select_related("template").filter(
             template__status=LibraryTemplate.Status.ACTIVE,
@@ -944,12 +1108,17 @@ def synchronize_dossier_additions_to_cases(dossier, previous_template_ids):
     current_template_ids = {entry.template_id for entry in entries}
     membership_changed = previous_template_ids != current_template_ids
 
-    case_ids = Module.objects.filter(
+    case_ids = set(Module.objects.filter(
         Q(configuration__source_library_dossier_id=dossier.pk)
         | Q(configuration__source_library_dossier_id=str(dossier.pk))
-    ).values_list("case_id", flat=True).distinct()
-    cases = Case.objects.filter(id__in=case_ids)
-    added_modules = 0
+    ).values_list("case_id", flat=True))
+    source_cases = Case.objects.filter(id__in=case_ids)
+    result = DossierSyncResult(
+        # exclude() telt ook casussen zonder eigenaar mee als 'andere'.
+        other_case_count=source_cases.exclude(created_by=owner).count(),
+        membership_changed=membership_changed,
+    )
+    cases = source_cases.filter(created_by=owner).order_by("pk")
     for case in cases:
         for module in case.modules.select_for_update().all():
             configuration = dict(module.configuration or {})
@@ -966,6 +1135,7 @@ def synchronize_dossier_additions_to_cases(dossier, previous_template_ids):
                     configuration.pop("library_removal_handled", None)
                 module.configuration = configuration
                 module.save(update_fields=["configuration"])
+        added_to_case = 0
         for entry in added_entries:
             existing_module = case.modules.filter(source_template=entry.template).first()
             if existing_module:
@@ -980,10 +1150,13 @@ def synchronize_dossier_additions_to_cases(dossier, previous_template_ids):
                         "configuration", "source_template_version"
                     ])
                 continue
-            module = copy_template_to_case(entry.template, case, source_dossier=dossier)
-            module.source_template_version = max(entry.template.version - 1, 0)
-            module.save(update_fields=["source_template_version"])
-            added_modules += 1
+            # De eigenaar voegde het onderdeel zelf toe: de kopie volgt meteen de
+            # actuele bibliotheekversie, dus er volgt geen wijzigingsvenster.
+            copy_template_to_case(entry.template, case, source_dossier=dossier)
+            added_to_case += 1
+        if added_to_case:
+            result.added_modules += added_to_case
+            result.changed_cases.append(case)
 
         modules_by_template = {
             module.source_template_id: module
@@ -1012,7 +1185,7 @@ def synchronize_dossier_additions_to_cases(dossier, previous_template_ids):
                 configuration.pop("library_dossier_order_handled_position", None)
             module.configuration = configuration
             module.save(update_fields=["configuration"])
-    return added_modules
+    return result
 
 
 @transaction.atomic

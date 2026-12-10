@@ -10,9 +10,8 @@ from django.contrib.staticfiles.storage import staticfiles_storage
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
-from dossier.forms import LibraryFieldForm
 from dossier.matrix import (
-    convert_base_values, empty_values, fingerprint, legacy_definition,
+    convert_base_values, empty_values, legacy_definition,
     normalize_definition, normalize_value, validate_values,
 )
 from dossier.models import Assignment, AssignmentSubmission, Case, Education, LibraryDossier, LibraryDossierModule, LibraryField, LibraryTemplate, Module, ModuleField, Patient, Profile, StudentCase, TeachingGroup
@@ -155,16 +154,11 @@ class MatrixWorkflowTests(TestCase):
         new_registration(cls.other_case, cls.module, author=cls.other)
         cls.url = reverse("dossier:dossier", args=[cls.case.pk])
         cls.base_url = reverse("dossier:teacher_module", args=[cls.case.pk, cls.module.pk])
-        cls.field_url = reverse("dossier:library_field_edit", args=[cls.template.pk, cls.field.pk])
 
     def post_data(self, payload=None, **extra):
         return {"module": self.module.pk, "registratie": self.response.pk,
                 "matrix_sheet": json.dumps(values() if payload is None else payload),
                 "field_other": "Ook bewaren", "action": "save", **extra}
-
-    def edit_data(self, field=None, definition=None):
-        field = field or self.field
-        return {"label": field.label, "field_type": "matrix", "position": 0, "required": "on", "matrix_definition": json.dumps(definition or sheet()), "revision": fingerprint(field)}
 
     def test_template_and_dossier_bundle_copy_include_matrix_definition(self):
         self.assertEqual(self.module.fields.get(key="sheet").matrix_definition, sheet())
@@ -407,73 +401,12 @@ class MatrixWorkflowTests(TestCase):
         self.case.refresh_from_db()
         self.assertEqual(self.case.status, Case.Status.PUBLISHED)
 
-    def test_stale_authoring_form_rejected_without_overwriting_new_version(self):
-        self.client.force_login(self.teacher)
-        payload = self.edit_data()
-        self.field.label = "Nieuwere naam"; self.field.save()
-        result = self.client.post(self.field_url, payload)
-        self.assertContains(result, "intussen gewijzigd")
-        self.field.refresh_from_db(); self.assertEqual(self.field.label, "Nieuwere naam")
-        self.assertContains(result, "data-matrix-designer")
-
-    def test_schema_editor_creates_new_grid_without_manual_row_lists(self):
-        self.client.force_login(self.teacher)
-        url = reverse("dossier:library_field_create", args=[self.template.pk])
-        form = self.client.get(url).context["form"]
-        payload = self.edit_data(); payload["revision"] = form.fields["revision"].initial; payload["label"] = "Nieuwe grid"
-        self.assertEqual(self.client.post(url, payload).status_code, 302)
-        field = self.template.fields.get(label="Nieuwe grid")
-        self.assertEqual(field.matrix_definition, sheet())
-        self.assertEqual(field.rows, ["Metingen", "Controle"])
-
-    def test_legacy_source_conversion_is_atomic_and_preserves_student_snapshot(self):
-        field = self.module.fields.get(key="sheet")
-        field.matrix_definition = {}; field.rows = ["Eerste", "Tweede"]; field.columns = ["Waarde"]; field.save()
-        self.module.base_data = {"sheet": {"0_0": "0012", "1_0": ""}}; self.module.save()
-        definition = legacy_definition(field.rows, field.columns); definition["rows"].reverse()
-        self.client.force_login(self.admin)
-        url = reverse("dossier:teacher_module_field_edit", args=[self.case.pk, self.module.pk, field.pk])
-        self.assertEqual(self.client.post(url, self.edit_data(field, definition)).status_code, 302)
-        self.module.refresh_from_db(); field.refresh_from_db()
-        self.assertEqual(self.module.base_data["sheet"]["cells"]["r0"]["c0"], "0012")
-        # Een lopend studentdossier van een gepubliceerde casus volgt de
-        # geslaagde wijziging meteen; de geweigerde wijziging hieronder niet.
-        self.response.refresh_from_db()
-        student_schema = self.response.schema
-        self.assertEqual(student_schema[0]["matrix_definition"], field.matrix_definition)
-        definition["rows"].pop()
-        result = self.client.post(url, self.edit_data(field, definition))
-        self.assertContains(result, "voorinvulling verwijderen")
-        field.refresh_from_db(); self.module.refresh_from_db(); self.response.refresh_from_db()
-        self.assertEqual(len(field.matrix_definition["rows"]), 2)
-        self.assertEqual(self.module.base_data["sheet"]["cells"]["r0"]["c0"], "0012")
-        self.assertEqual(self.response.schema, student_schema)
-
-    def test_schema_validation_errors_keep_submitted_definition(self):
-        invalid = sheet(); invalid["cells"]["r0"]["c1"]["default"] = "geen getal"
-        form = LibraryFieldForm(data=self.edit_data(definition=invalid), instance=self.field, parent=self.template)
-        self.assertFalse(form.is_valid())
-        self.assertIn("matrix_definition", form.errors)
-        self.assertIn("geen getal", form["matrix_definition"].value())
-
     def test_missing_payload_preserves_existing_values(self):
         self.response.data = {"sheet": values()}; self.response.save()
         self.client.force_login(self.student)
         self.assertEqual(self.client.post(self.url, {"module": self.module.pk, "registratie": self.response.pk, "field_other": "Zonder JavaScript"}).status_code, 302)
         self.response.refresh_from_db()
         self.assertEqual(self.response.data["sheet"]["cells"]["r0"]["c1"], "36.75")
-
-    def test_changing_field_type_cannot_discard_existing_prefill(self):
-        field = self.module.fields.get(key="sheet")
-        self.module.base_data = {"sheet": values()}; self.module.save()
-        self.client.force_login(self.admin)
-        url = reverse("dossier:teacher_module_field_edit", args=[self.case.pk, self.module.pk, field.pk])
-        payload = self.edit_data(field); payload["field_type"] = "short_text"
-        result = self.client.post(url, payload)
-        self.assertContains(result, "voorinvulling eerst bewust leeg")
-        field.refresh_from_db(); self.module.refresh_from_db()
-        self.assertEqual(field.field_type, "matrix")
-        self.assertEqual(self.module.base_data["sheet"], values())
 
     def test_oversized_valid_json_keeps_raw_answers_on_error(self):
         payload = values(); payload["cells"]["r1"]["c0"] = "X" * 512001
@@ -482,32 +415,7 @@ class MatrixWorkflowTests(TestCase):
         self.assertTrue(result.errors)
         self.assertEqual(result.display_data["sheet"], payload)
 
-    def test_required_matrix_cannot_be_designed_without_answer_cells(self):
-        definition = legacy_definition(["Rij"], ["Kolom"])
-        definition["cells"] = {"r0": {"c0": {"type": "label", "text": "Alleen een kop"}}}
-        form = LibraryFieldForm(data=self.edit_data(definition=definition), instance=self.field, parent=self.template)
-        self.assertFalse(form.is_valid())
-        self.assertIn("required", form.errors)
-
-    def test_changing_an_empty_prefilled_field_also_converts_its_value_container(self):
-        field = self.module.fields.get(key="sheet")
-        self.module.base_data = {"sheet": empty_values()}; self.module.save()
-        self.client.force_login(self.admin)
-        url = reverse("dossier:teacher_module_field_edit", args=[self.case.pk, self.module.pk, field.pk])
-        payload = self.edit_data(field); payload["field_type"] = "short_text"
-        self.assertEqual(self.client.post(url, payload).status_code, 302)
-        field.refresh_from_db(); self.module.refresh_from_db()
-        self.assertEqual(self.module.base_data["sheet"], "")
-        self.assertEqual(self.client.post(url, self.edit_data(field)).status_code, 302)
-        self.module.refresh_from_db()
-        self.assertEqual(self.module.base_data["sheet"], empty_values())
-
-    def test_unauthorized_source_and_foreign_module_posts_are_rejected(self):
+    def test_unauthorized_foreign_registration_posts_are_rejected(self):
         self.client.force_login(self.student)
-        self.assertEqual(self.client.post(self.field_url, self.edit_data()).status_code, 403)
         other_response = self.other_case.module_responses.get(module=self.module)
         self.assertEqual(self.client.post(self.url, self.post_data(registratie=other_response.pk)).status_code, 404)
-        self.client.force_login(self.teacher)
-        field = self.module.fields.get(key="sheet")
-        url = reverse("dossier:teacher_module_field_edit", args=[self.case.pk, self.module.pk, field.pk])
-        self.assertEqual(self.client.post(url, self.edit_data(field)).status_code, 403)

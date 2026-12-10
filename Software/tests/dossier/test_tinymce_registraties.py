@@ -10,7 +10,7 @@ from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
-from dossier.forms import CaseForm, LibraryDossierForm, LibraryTemplateForm, ModuleForm, PatientForm
+from dossier.forms import CaseForm, LibraryDossierForm, LibraryTemplateForm, PatientForm
 from dossier.models import (
     AuditEvent,
     Case,
@@ -84,7 +84,6 @@ class RichTextFormTests(TestCase):
     def test_dossier_descriptions_and_instructions_use_the_editor(self):
         for form, names in (
             (CaseForm(), ["introduction"]),
-            (ModuleForm(), ["instructions"]),
             (LibraryTemplateForm(), ["description", "instructions"]),
             (LibraryDossierForm(), ["description"]),
         ):
@@ -337,10 +336,6 @@ class TeacherRichTextTests(TestCase):
                 "title": "Rich module", "category": "module", "theme": "Opname",
                 "description": "<p>Korte <em>uitleg</em></p>",
                 "instructions": '<p onclick="x()">Registreer <strong>elke</strong> meting.</p>',
-                "fields": [{
-                    "label": "Notitie", "type": "short_text", "help_text": "", "required": False,
-                    "options": [], "rows": [], "columns": [],
-                }],
             }]),
         })
         self.assertEqual(response.status_code, 302)

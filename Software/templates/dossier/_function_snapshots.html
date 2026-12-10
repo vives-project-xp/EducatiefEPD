@@ -43,7 +43,7 @@
               {% elif field.type == 'file' %}
                 <div class="dynamic-field {% if field.required %}required{% endif %}">
                   <label for="function_{{ field.key }}">{{ field.label }}{% if field.required %}<span class="required-marker" aria-hidden="true"> *</span><span class="visually-hidden"> verplicht</span>{% endif %}</label>
-                  <input id="function_{{ field.key }}" name="function_{{ field.key }}" type="file" {% if locked %}disabled{% endif %}>
+                  <input id="function_{{ field.key }}" name="function_{{ field.key }}" type="file"{% if field.accept %} accept="{{ field.accept }}"{% endif %} {% if locked %}disabled{% endif %}>
                   {% if field.value %}<a class="dossier-link" href="{{ field.value }}" target="_blank" rel="noopener">{{ field.filename|default:"Bestand openen" }}</a>{% endif %}
                 </div>
               {% elif field.type == 'unknown' %}

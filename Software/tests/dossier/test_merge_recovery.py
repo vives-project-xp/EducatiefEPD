@@ -9,7 +9,6 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
-from dossier.forms import LibraryDossierForm
 from dossier.models import (
     Case, CaseFunctionSnapshot, Education, FunctionDefinition, LibraryDossier, LibraryTemplate,
     LibraryTemplateFunction, ManagedForm, ManagedQuestion, Patient, Profile,
@@ -129,23 +128,6 @@ class MergeRecoveryTests(TestCase):
         ).exists())
         snapshot.refresh_from_db()
         self.assertTrue(snapshot.definition["forms"])
-
-    def test_cleaned_choice_and_matrix_lists_must_remain_nonempty(self):
-        for field in (
-            {"type": "select", "options": ["   "]},
-            {"type": "matrix", "rows": ["   "], "columns": ["Column"]},
-            {"type": "select", "options": [12]},
-        ):
-            with self.subTest(field=field):
-                form = LibraryDossierForm(data={
-                    "title": "Bundle", "education": self.education.pk,
-                    "new_modules": json.dumps([{
-                        "title": "Module", "category": "module",
-                        "fields": [{"label": "Choice", **field}],
-                    }]),
-                })
-                self.assertFalse(form.is_valid())
-                self.assertIn("new_modules", form.errors)
 
     def test_deleting_unused_archived_case_releases_patient_reference(self):
         patient = Patient.objects.create(name="Fictief", reference="MERGE-DELETE")

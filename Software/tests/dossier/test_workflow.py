@@ -20,7 +20,6 @@ from dossier.models import (
     LibraryDossier,
     LibraryDossierModule,
     FunctionDefinition,
-    LibraryField,
     LibraryTemplate,
     LibraryTemplateFunction,
     ManagedForm,
@@ -168,8 +167,9 @@ class EpdWorkflowTests(TestCase):
 
     def test_teacher_cannot_change_fixed_dossier_structure(self):
         self.client.login(username="teacher", password="testpass")
-        response = self.client.get(reverse("dossier:teacher_module_create", args=[self.case.id]))
-        self.assertEqual(response.status_code, 403)
+        # De module-create-route is verwijderd; modules worden nu via de bibliotheek aangemaakt.
+        response = self.client.get(f"/docent/casus/{self.case.id}/module/nieuw/")
+        self.assertEqual(response.status_code, 404)
 
     def test_admin_can_manage_functions_in_section(self):
         self.client.login(username="admin", password="testpass")
@@ -792,6 +792,9 @@ class EpdWorkflowTests(TestCase):
         submission.answer = "Ingevuld antwoord"
         submission.status = AssignmentSubmission.Status.SUBMITTED
         submission.save()
+        # Pas na volledige indiening kan het dossier 'Beoordeeld' worden (T6).
+        student_case.status = StudentCase.Status.SUBMITTED
+        student_case.save(update_fields=["status"])
 
         self.client.login(username="teacher", password="testpass")
         response = self.client.post(
@@ -1065,9 +1068,13 @@ class EpdWorkflowTests(TestCase):
 
     def test_admin_can_create_education_and_teacher_cannot(self):
         url = reverse("dossier:education_create")
-        self.client.login(username="student", password="testpass")
-        self.assertEqual(self.client.post(url, {"name": "Zorgkunde", "slug": "zorgkunde"}).status_code, 403)
-        self.client.logout()
+        for username in ("teacher", "student"):
+            with self.subTest(username=username):
+                self.client.login(username=username, password="testpass")
+                self.assertEqual(self.client.get(url).status_code, 403)
+                self.assertEqual(self.client.post(url, {"name": "Zorgkunde", "slug": "zorgkunde"}).status_code, 403)
+                self.client.logout()
+        self.assertFalse(Education.objects.filter(slug="zorgkunde").exists())
         self.client.login(username="admin", password="testpass")
         self.assertRedirects(
             self.client.post(url, {"name": "Zorgkunde", "slug": "zorgkunde"}),
@@ -1131,40 +1138,39 @@ class EpdWorkflowTests(TestCase):
         self.assertFalse(LibraryTemplate.objects.filter(title="Anamnese").exists())
         self.assertEqual(self.case.modules.get(source_template=template).title, "Anamnese")
 
-    def test_teacher_can_manage_fields_of_shared_library_template(self):
+    def test_teacher_can_manage_functions_of_shared_library_template(self):
         self.client.login(username="teacher", password="testpass")
         template = LibraryTemplate.objects.create(
             title="Gedeelde module", category=LibraryTemplate.Category.MODULE,
             education=self.education, created_by=self.admin,
         )
-        create_url = reverse("dossier:library_field_create", args=[template.id])
+        function = FunctionDefinition.objects.create(
+            title="Zorgcheck", kind=FunctionDefinition.Kind.FORM
+        )
         detail_url = reverse("dossier:library_detail", args=[template.id])
-        self.assertRedirects(self.client.post(create_url, {
-            "label": "Zorgkeuze", "field_type": "select", "position": 1,
-            "options_text": "Optie A\nOptie B", "rows_text": "", "columns_text": "",
+        self.assertRedirects(self.client.post(detail_url, {
+            "action": "add_function", "function_ids": [function.id],
         }), detail_url)
-        field = template.fields.get()
-        edit_url = reverse("dossier:library_field_edit", args=[template.id, field.id])
-        self.assertRedirects(self.client.post(edit_url, {
-            "label": "Zorgmatrix", "field_type": "matrix", "position": 2,
-            "help_text": "Vul het plan in", "required": "on", "options_text": "",
-            "rows_text": "Diagnose\nEvaluatie", "columns_text": "Omschrijving\nMotivatie",
+        self.assertEqual(
+            list(template.function_links.values_list("function_id", flat=True)),
+            [function.id],
+        )
+        self.assertRedirects(self.client.post(detail_url, {
+            "action": "remove_function", "function_id": function.id,
         }), detail_url)
-        field.refresh_from_db()
-        self.assertEqual(field.label, "Zorgmatrix")
-        self.assertEqual(field.rows, ["Diagnose", "Evaluatie"])
-        self.assertEqual(field.columns, ["Omschrijving", "Motivatie"])
-        self.assertTrue(field.required)
-        delete_url = reverse("dossier:library_field_delete", args=[template.id, field.id])
-        self.assertEqual(self.client.get(delete_url).status_code, 405)
-        self.assertRedirects(self.client.post(delete_url), detail_url)
-        self.assertFalse(LibraryField.objects.filter(id=field.id).exists())
+        self.assertFalse(template.function_links.exists())
         template.refresh_from_db()
-        self.assertEqual(template.version, 4)
+        self.assertEqual(template.version, 3)
 
     def test_teacher_can_bundle_and_add_library_modules_as_a_dossier(self):
         self.client.force_login(self.teacher)
         existing_module = LibraryTemplate.objects.get(title="Anamnese", education=self.education)
+        observation = FunctionDefinition.objects.create(
+            title="Observatiefunctie", kind=FunctionDefinition.Kind.FORM
+        )
+        follow_up = FunctionDefinition.objects.create(
+            title="Opvolgingfunctie", kind=FunctionDefinition.Kind.FORM
+        )
         create_url = reverse("dossier:library_dossier_create")
         create_page = self.client.get(create_url)
         self.assertContains(create_page, "Anamnese")
@@ -1176,29 +1182,10 @@ class EpdWorkflowTests(TestCase):
                 {
                     "title": "Bundelmodule A",
                     "category": "module",
-                    "description": "Nieuwe module met volledige velden",
+                    "description": "Nieuwe module met functies",
                     "theme": "Opname",
                     "instructions": "Registreer de observatie.",
-                    "fields": [
-                        {
-                            "label": "Observatie",
-                            "type": "short_text",
-                            "help_text": "Korte notitie",
-                            "required": True,
-                            "options": [],
-                            "rows": [],
-                            "columns": [],
-                        },
-                        {
-                            "label": "Opvolging",
-                            "type": "select",
-                            "help_text": "",
-                            "required": False,
-                            "options": ["Controleren", "Afronden"],
-                            "rows": [],
-                            "columns": [],
-                        },
-                    ],
+                    "function_ids": [follow_up.id, observation.id],
                 },
             ]),
         })
@@ -1212,17 +1199,16 @@ class EpdWorkflowTests(TestCase):
         self.assertEqual(entries[0].template, existing_module)
         created_module = entries[1].template
         self.assertEqual(created_module.title, "Bundelmodule A")
-        self.assertEqual(created_module.description, "Nieuwe module met volledige velden")
+        self.assertEqual(created_module.description, "Nieuwe module met functies")
         self.assertEqual(created_module.theme, "Opname")
         self.assertEqual(created_module.instructions, "Registreer de observatie.")
         first_module = created_module
         self.assertEqual(first_module.category, LibraryTemplate.Category.MODULE)
         self.assertEqual(first_module.education, self.education)
-        self.assertEqual(first_module.fields.count(), 2)
-        self.assertTrue(first_module.fields.get(label="Observatie").required)
+        self.assertFalse(first_module.fields.exists())
         self.assertEqual(
-            first_module.fields.get(label="Opvolging").options,
-            ["Controleren", "Afronden"],
+            list(first_module.function_links.values_list("function_id", flat=True)),
+            [follow_up.id, observation.id],
         )
 
         list_response = self.client.get(reverse("dossier:library_list"))
@@ -1238,8 +1224,11 @@ class EpdWorkflowTests(TestCase):
         copied = list(self.case.modules.filter(source_template__in=[existing_module, first_module]))
         self.assertEqual([module.source_template for module in copied], [existing_module, first_module])
         copied_new_module = next(module for module in copied if module.source_template == first_module)
-        self.assertEqual(copied_new_module.fields.count(), 2)
-        self.assertTrue(copied_new_module.fields.filter(label="Observatie").exists())
+        self.assertFalse(copied_new_module.fields.exists())
+        self.assertEqual(
+            list(copied_new_module.function_snapshots.values_list("source_function_id", flat=True)),
+            [follow_up.id, observation.id],
+        )
 
         copy_response = self.client.post(
             reverse("dossier:library_dossier_copy", args=[dossier.id])
@@ -1423,34 +1412,39 @@ class EpdWorkflowTests(TestCase):
             [module.id for module in reversed(modules)],
         )
 
-    def test_invalid_library_choice_field_shows_validation_errors(self):
-        self.client.login(username="teacher", password="testpass")
-        template = LibraryTemplate.objects.get(title="Anamnese")
-        response = self.client.post(reverse("dossier:library_field_create", args=[template.id]), {
-            "label": "Keuze", "field_type": "select", "position": 1,
-            "options_text": "", "rows_text": "", "columns_text": "",
+    def test_invalid_function_ids_are_rejected_when_creating_a_dossier(self):
+        self.client.force_login(self.teacher)
+        deleted_function = FunctionDefinition.objects.create(
+            title="Verwijderde functie", kind=FunctionDefinition.Kind.FORM,
+            deleted_at=timezone.now(),
+        )
+        create_url = reverse("dossier:library_dossier_create")
+        response = self.client.post(create_url, {
+            "title": "Dossier met ongeldige functie", "description": "",
+            "education": self.education.id,
+            "new_modules": json.dumps([{
+                "title": "Module met ongeldige functie",
+                "category": "module",
+                "function_ids": [deleted_function.id],
+            }]),
         })
         self.assertEqual(response.status_code, 200)
-        self.assertTrue(response.context["form"].errors["options_text"])
-        self.assertFalse(template.fields.filter(label="Keuze").exists())
+        self.assertIn("new_modules", response.context["form"].errors)
+        self.assertFalse(LibraryDossier.objects.filter(title="Dossier met ongeldige functie").exists())
 
-    def test_deleted_library_field_stays_deleted_and_copies_are_preserved(self):
-        self.client.login(username="teacher", password="testpass")
-        template = LibraryTemplate.objects.get(title="Uitwerking opdracht")
-        field = template.fields.get()
-        module = self.case.modules.get(source_template=template)
-        original_kind = module.kind
-        student_case, _ = start_student_case(self.case, self.student)
-        snapshot = new_registration(student_case, module, author=self.student)
-        original_schema = snapshot.schema
-        self.client.post(reverse("dossier:library_field_delete", args=[template.id, field.id]))
-        self.client.get(reverse("dossier:teacher_case", args=[self.case.pk]))
-        self.assertFalse(template.fields.exists())
-        module.refresh_from_db()
-        snapshot.refresh_from_db()
-        self.assertEqual(module.kind, original_kind)
-        self.assertEqual(module.fields.count(), 1)
-        self.assertEqual(snapshot.schema, original_schema)
+    def test_student_cannot_manage_library_via_direct_requests(self):
+        self.client.login(username="student", password="testpass")
+        template = LibraryTemplate.objects.get(title="Anamnese")
+        targets = [
+            ("library_list", []), ("library_create", []),
+            ("library_detail", [template.id]), ("library_archive", [template.id]),
+        ]
+        for name, args in targets:
+            with self.subTest(view=name):
+                self.assertEqual(self.client.post(reverse(f"dossier:{name}", args=args)).status_code, 403)
+        template.refresh_from_db()
+        self.assertEqual(template.status, LibraryTemplate.Status.ACTIVE)
+        self.assertTrue(template.fields.exists())
 
     def test_teacher_can_archive_template_without_deleting_existing_dossiers(self):
         self.client.login(username="teacher", password="testpass")
@@ -1475,32 +1469,6 @@ class EpdWorkflowTests(TestCase):
         self.assertFalse(new_case.modules.filter(source_template=template).exists())
         self.assertTrue(self.case.modules.filter(source_template=template).exists())
         self.assertTrue(student_case.module_responses.filter(title="Anamnese").exists())
-
-    def test_student_cannot_manage_library_via_direct_requests(self):
-        self.client.login(username="student", password="testpass")
-        template = LibraryTemplate.objects.get(title="Anamnese")
-        field = template.fields.first()
-        targets = [
-            ("library_list", []), ("library_create", []),
-            ("library_detail", [template.id]), ("library_archive", [template.id]),
-            ("library_field_create", [template.id]),
-            ("library_field_edit", [template.id, field.id]),
-            ("library_field_delete", [template.id, field.id]),
-        ]
-        for name, args in targets:
-            with self.subTest(view=name):
-                self.assertEqual(self.client.post(reverse(f"dossier:{name}", args=args)).status_code, 403)
-        template.refresh_from_db()
-        self.assertEqual(template.status, LibraryTemplate.Status.ACTIVE)
-        self.assertTrue(template.fields.filter(id=field.id).exists())
-
-    def test_library_field_delete_cannot_target_another_template(self):
-        self.client.login(username="teacher", password="testpass")
-        template = LibraryTemplate.objects.get(title="Anamnese")
-        other_field = LibraryTemplate.objects.get(title="Partusdossier").fields.first()
-        response = self.client.post(reverse("dossier:library_field_delete", args=[template.id, other_field.id]))
-        self.assertEqual(response.status_code, 404)
-        self.assertTrue(LibraryField.objects.filter(id=other_field.id).exists())
 
     def test_invalid_numeric_value_is_rejected(self):
         self.case.publish()

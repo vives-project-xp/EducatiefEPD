@@ -76,17 +76,22 @@ De editor groepeert veldtypen als **Interactief** of **Informatief**.
 | Veld type | Gebruik |
 | --- | --- |
 | **Tekst** | Een vrij tekstantwoord. |
-| **Getal** | Een numeriek antwoord; je kunt er een eenheid aan toevoegen, zoals `cm` of `kg`. |
+| **Getal** | Een numeriek antwoord; je kunt er een eenheid aan toevoegen, zoals `cm` of `kg`. Een komma of punt als decimaalteken mag (`1,5` of `1.5`); het EPD bewaart het getal met een punt. Duizendtalscheiding (`1.000`) en notaties zoals `1e3` worden geweigerd. |
 | **Datum** | Alleen een datum. |
 | **Datum en tijd** | Een datum met tijdstip. |
 | **Observaties** | Een reeks observaties met per item een tijdstip, waarde en optionele toelichting. |
 | **Meerkeuze** | Eén antwoord uit de opties die je zelf toevoegt. |
 | **Matrix** | Antwoorden in een zelf ontworpen raster met rijen, kolommen en instelbare cellen. |
 | **Afbeelding weergeven** | Een afbeelding met eventueel een bijschrift tonen; de gebruiker vult dit veld niet in. |
-| **Afbeelding uploaden** | De gebruiker kan een afbeelding als antwoord uploaden. |
-| **Bestand uploaden** | De gebruiker kan een bestand als antwoord uploaden. |
+| **Afbeelding uploaden** | De gebruiker kan een afbeelding als antwoord uploaden: `png`, `jpg`, `gif` of `webp`, maximaal 5 MB. |
+| **Bestand uploaden** | De gebruiker kan een bestand als antwoord uploaden: een afbeelding zoals hierboven, `pdf`, Word/Excel/PowerPoint (`docx`, `xlsx`, `pptx`) of OpenDocument (`odt`, `ods`, `odp`), maximaal 5 MB. |
 | **Hyperlink** | Een knop naar een webadres. Gebruik een `http`- of `https`-adres en vul de titel en knoptekst in. |
 | **Toelichting** | Informatieve tekst tonen; de gebruiker vult dit veld niet in. |
+
+Andere bestanden, zoals `html` of `svg`, worden geweigerd; het EPD controleert
+ook de inhoud, niet alleen de extensie. Geüploade bestanden zijn alleen te
+openen voor aangemelde gebruikers. Afbeeldingen en `pdf` openen in de browser;
+andere bestanden worden gedownload.
 
 Er is in de huidige editor geen apart veldtype **Tijd**. Gebruik **Datum en
 tijd** voor een datum met tijdstip of **Observaties** om tijdstippen bij
@@ -144,6 +149,15 @@ niet-opgeslagen wijzigingen moet gebeuren.
 
 **Voorbeeld** toont de laatst opgeslagen versie. Sla wijzigingen eerst op als
 je die in het voorbeeld wilt controleren.
+
+Is de functie aan een bibliotheekonderdeel gekoppeld, dan maakt elke
+opgeslagen wijziging (naam, formulieren of vragen) een nieuwe versie van dat
+onderdeel. Casussen die het onderdeel gebruiken, krijgen dan de melding
+**Bibliotheek gewijzigd** met **Functie(s) gewijzigd**; zie
+[Bibliotheekversies en bestaande casussen](#bibliotheekversies-en-bestaande-casussen).
+Pas een bestaande vraag liever aan dan haar te verwijderen en opnieuw te maken:
+antwoorden van studenten blijven aan de bestaande vraag gekoppeld. Een
+verwijderde vraag verdwijnt uit het formulier en een nieuwe vraag begint leeg.
 
 ### 6. Vergrendel een functie voor samenwerking
 
@@ -255,6 +269,13 @@ indienen van het volledige dossier.
 
 De controle op verplichte velden gebeurt wanneer je het volledige dossier
 indient. Tussentijds **Bewaren** van een formulier mag onvolledig zijn.
+Dat geldt ook voor matrixcellen met **Verplicht bij indienen**: ontbreekt er
+een, dan wordt het dossier niet ingediend en noemt de melding de vraag, de rij
+en de kolom, bijvoorbeeld *Glasgow Coma Scale — Rij 2 (Verbaal), kolom 1
+(Score): Deze cel is verplicht.*
+
+De docent ziet de ingevulde functieantwoorden van de student op de
+beoordelingspagina van de studentversie, per registratie.
 
 In het dossier kun je bovenaan **← Deze casus** gebruiken om terug te gaan naar
 de pagina van de huidige casus, bijvoorbeeld voor opdrachten. **← Casussen**
@@ -277,8 +298,12 @@ geschikte, nog bewerkbare studentversies bij te werken. Een al ingediend of
 vergrendeld dossier wordt niet aangepast.
 
 De melding kan bijvoorbeeld volgen op het bewaren van de instellingen van een
-bibliotheekonderdeel of op het toevoegen of verwijderen van een gekoppelde
-functie. **Vorige versie behouden** onthoudt de keuze voor die bibliotheekversie;
+bibliotheekonderdeel, op het toevoegen of verwijderen van een gekoppelde
+functie, of op het wijzigen van een gekoppelde functie in **Functies beheren**
+(vermeld als **Functie(s) gewijzigd**). Kies je bij een gewijzigde functie
+**Nieuwe versie gebruiken**, dan zien studenten met een nog bewerkbaar dossier
+de aangepaste vragen met hun bestaande antwoorden. Een ingediend dossier blijft
+de vragen tonen zoals ze waren bij het indienen. **Vorige versie behouden** onthoudt de keuze voor die bibliotheekversie;
 de melding komt terug wanneer er daarna opnieuw een versie wordt gemaakt.
 
 ### Voorbeeld: een functie verwijderen die al in een casus staat

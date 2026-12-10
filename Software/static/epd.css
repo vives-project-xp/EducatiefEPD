@@ -2940,6 +2940,10 @@ summary {
   color: var(--blue);
 }
 
+.case-dossier-list {
+  margin-top: 22px;
+}
+
 .library-removal-popup {
   position: fixed;
   inset: 0;
