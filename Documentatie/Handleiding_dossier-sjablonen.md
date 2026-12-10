@@ -289,19 +289,34 @@ gehaald. Het onderdeel zelf blijft in de Bibliotheek bestaan.
 
 ### Wat er gebeurt met casussen die dit sjabloon al gebruiken
 
-Wijzigingen aan een dossiersjabloon werken door in casussen waaraan dit
-sjabloon eerder is toegevoegd:
+Wijzigingen aan een dossiersjabloon werken alleen door in **je eigen
+casussen** waaraan dit sjabloon eerder is toegevoegd. Dat geldt ook voor een
+EPD-beheerder:
 
 - **Onderdeel toegevoegd aan het sjabloon**: het onderdeel wordt bij het
-  bewaren automatisch als kopie aan die casussen toegevoegd.
-- **Onderdeel uit het sjabloon gehaald**: in de casus verschijnt de melding
-  **Bibliotheek gewijzigd** met het onderdeel als *Verwijderd uit de
+  bewaren meteen als kopie aan je eigen casussen toegevoegd, zonder extra
+  venster. In een **gepubliceerde** casus zien studenten het onderdeel meteen;
+  hun casus krijgt het bolletje *casus gewijzigd*.
+- **Onderdeel uit het sjabloon gehaald**: in je eigen casus verschijnt de
+  melding **Bibliotheek gewijzigd** met het onderdeel als *Verwijderd uit de
   bibliotheek*.
-- **Volgorde gewijzigd**: in de casus verschijnt de melding
-  **Bibliotheek gewijzigd**, zodat de docent de nieuwe volgorde kan overnemen
-  of de huidige volgorde kan behouden.
+- **Volgorde gewijzigd**: in je eigen casus verschijnt de melding
+  **Bibliotheek gewijzigd**, zodat je de nieuwe volgorde kunt overnemen of de
+  huidige volgorde kunt behouden.
 
-Hoe je met die melding omgaat, staat in
+Na het bewaren meldt het EPD aan hoeveel eigen casussen onderdelen zijn
+toegevoegd, bijvoorbeeld: *Nieuwe onderdelen toegevoegd aan 2 eigen casussen,
+waarvan 1 gepubliceerd (meteen zichtbaar voor studenten). 3 casussen van andere
+docenten blijven ongewijzigd.*
+
+**Casussen van collega's** veranderen niet mee: ze krijgen geen nieuwe
+onderdelen en geen meldingen. Wil een collega een nieuw onderdeel ook in de
+eigen casus, dan kiest die in de casus opnieuw **Dossier uit bibliotheek
+toevoegen** met hetzelfde sjabloon. Alleen de ontbrekende onderdelen worden
+dan toegevoegd; zie
+[Een dossiersjabloon gebruiken in een patiëntcasus](#een-dossiersjabloon-gebruiken-in-een-patiëntcasus).
+
+Hoe je met de melding **Bibliotheek gewijzigd** omgaat, staat in
 [Wijzigingen in dossieronderdelen verwerken](#wijzigingen-in-dossieronderdelen-verwerken).
 
 ## Een bibliotheekonderdeel beheren
@@ -405,8 +420,13 @@ geschikt sjabloon, dan toont de casus
 
 Het EPD voegt de modules als kopieën aan de casus toe, samen met een
 momentopname van hun functies. Een module die al in de casus staat, wordt niet
-dubbel toegevoegd. Latere wijzigingen in de Bibliotheek veranderen de casus
-niet automatisch: ze verschijnen als melding **Bibliotheek gewijzigd**.
+dubbel toegevoegd. Daarom kun je een sjabloon ook opnieuw toevoegen om
+onderdelen op te halen die een collega later aan het sjabloon toevoegde.
+Latere wijzigingen aan bibliotheekonderdelen veranderen de casus niet
+automatisch: ze verschijnen als melding **Bibliotheek gewijzigd**. Alleen
+onderdelen die je zelf aan het sjabloon toevoegt, komen meteen in je eigen
+casussen (zie
+[Wat er gebeurt met casussen die dit sjabloon al gebruiken](#wat-er-gebeurt-met-casussen-die-dit-sjabloon-al-gebruiken)).
 
 Via **Basisdossier** open je een module om als docent functies voor te
 invullen; zie
@@ -449,7 +469,11 @@ Kies per module:
   nieuwe versie in de Bibliotheek verschijnt de melding opnieuw.
 - **Nieuwe versie gebruiken**: de wijziging wordt op de casus toegepast. Bij
   een verwijdering wordt de module uit de casus gehaald; bij een gewijzigde
-  volgorde krijgt de casus de volgorde van het sjabloon.
+  volgorde krijgt de casus de volgorde van het sjabloon. Velden die een
+  EPD-beheerder zelf aan de casusmodule toevoegde, blijven staan; alleen
+  velden uit de bibliotheek worden bijgewerkt of, als ze daar verwijderd zijn,
+  uit de casus gehaald. Heeft een nieuw bibliotheekveld dezelfde technische
+  sleutel als zo'n eigen veld, dan neemt de bibliotheek dat veld over.
 
 Bij een **gepubliceerde** casus geldt de keuze voor de casus én de
 studentversies. **Nieuwe versie gebruiken** probeert dan ook de nog

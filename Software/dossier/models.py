@@ -532,6 +532,9 @@ class FieldDefinition(models.Model):
 
 class ModuleField(FieldDefinition):
     module = models.ForeignKey(Module, on_delete=models.CASCADE, related_name="fields")
+    # Alleen velden uit de bibliotheek volgen 'Nieuwe versie gebruiken' (bijwerken of
+    # verwijderen). Eigen velden van de casus blijven altijd staan.
+    from_library = models.BooleanField("Uit de bibliotheek", default=False, editable=False)
 
     class Meta(FieldDefinition.Meta):
         constraints = [
