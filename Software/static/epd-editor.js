@@ -1,7 +1,7 @@
 const RICH_TEXT_SELECTOR = 'textarea.rich, .dynamic-field textarea, .answer-form textarea, .js-tinymce';
 // Afbeeldingen worden als base64 in de tekst bewaard. Het volledige formulier mag
 // standaard maximaal 2,5 MB zijn (Django), daarom een grens per afbeelding.
-const MAX_IMAGE_BYTES = 1.5 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 
 const richTextConfig = {
   license_key: 'gpl',
@@ -13,6 +13,7 @@ const richTextConfig = {
   resize: true,
   max_height: 380,
   plugins: 'lists link table image autoresize',
+  autoresize_bottom_margin: 10,
   toolbar: 'undo redo | blocks bold italic forecolor backcolor bullist numlist newdocument | image | importdocx exportdocx',
   color_cols: 5,
   // Eén afbeeldingknop: het venster van TinyMCE met een tabblad "Upload" (en alt-tekst).
