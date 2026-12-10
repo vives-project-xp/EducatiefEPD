@@ -4,6 +4,7 @@ from .models import (
     Assignment,
     AssignmentSubmission,
     AuditEvent,
+    Contribution,
     Case,
     Education,
     ExternalIdentity,
@@ -12,11 +13,12 @@ from .models import (
     Module,
     ModuleField,
     ModuleResponse,
-    Registration,
     Patient,
     Profile,
     StudentCase,
     TeachingGroup,
+    WorkGroup,
+    WorkGroupMember,
 )
 
 
@@ -77,4 +79,30 @@ admin.site.register(Assignment)
 admin.site.register(StudentCase)
 admin.site.register(AssignmentSubmission)
 admin.site.register(ModuleResponse)
-admin.site.register(Registration)
+
+
+class WorkGroupMemberInline(admin.TabularInline):
+    model = WorkGroupMember
+    extra = 0
+    fields = ["student", "added_at"]
+    readonly_fields = ["added_at"]
+
+
+@admin.register(WorkGroup)
+class WorkGroupAdmin(admin.ModelAdmin):
+    list_display = ["name", "case", "created_by", "created_at"]
+    search_fields = ["name", "case__title"]
+    inlines = [WorkGroupMemberInline]
+
+
+@admin.register(Contribution)
+class ContributionAdmin(admin.ModelAdmin):
+    list_display = ["created_at", "author_name", "kind", "action", "target_title", "chars_added", "chars_removed"]
+    list_filter = ["kind", "action"]
+    search_fields = ["author_name", "target_title"]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False

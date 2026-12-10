@@ -17,7 +17,9 @@ from dossier.matrix import (
 )
 from dossier.models import Assignment, AssignmentSubmission, Case, Education, LibraryDossier, LibraryDossierModule, LibraryField, LibraryTemplate, Module, ModuleField, Patient, Profile, StudentCase, TeachingGroup
 from dossier.module_data import parse_module_form
-from dossier.services import copy_library_dossier_to_case, copy_template_to_case, start_student_case
+from dossier.services import (
+    copy_library_dossier_to_case, copy_template_to_case, new_registration, start_student_case,
+)
 
 
 def sheet():
@@ -148,8 +150,9 @@ class MatrixWorkflowTests(TestCase):
         ModuleField.objects.create(module=cls.module, key="other", label="Andere invoer", field_type="short_text")
         ModuleField.objects.create(module=cls.module, key="obs", label="Observatie", field_type="observation")
         cls.student_case, _ = start_student_case(cls.case, cls.student)
-        cls.response = cls.student_case.module_responses.get(module=cls.module)
+        cls.response = new_registration(cls.student_case, cls.module, author=cls.student)
         cls.other_case, _ = start_student_case(cls.case, cls.other)
+        new_registration(cls.other_case, cls.module, author=cls.other)
         cls.url = reverse("dossier:dossier", args=[cls.case.pk])
         cls.base_url = reverse("dossier:teacher_module", args=[cls.case.pk, cls.module.pk])
         cls.field_url = reverse("dossier:library_field_edit", args=[cls.template.pk, cls.field.pk])
@@ -173,7 +176,8 @@ class MatrixWorkflowTests(TestCase):
         self.assertEqual(copied.fields.get(key="sheet").matrix_definition, sheet())
         self.assertEqual(copy_library_dossier_to_case(dossier, new_case)[0].pk, copied.pk)
         student_case, _ = start_student_case(new_case, self.other)
-        self.assertEqual(student_case.module_responses.get().schema[0]["matrix_definition"], sheet())
+        registration = new_registration(student_case, copied, author=self.other)
+        self.assertEqual(registration.schema[0]["matrix_definition"], sheet())
 
     def test_source_matrix_syncs_to_each_student_without_sharing_answers(self):
         original = {"sheet": values(), "other": "Bestaand studentantwoord"}
@@ -215,7 +219,18 @@ class MatrixWorkflowTests(TestCase):
     def test_both_editors_save_matrix_other_fields_and_observation_together(self):
         for user, url, record, attribute in [(self.student, self.url, self.response, "data"), (self.teacher, self.base_url, self.module, "base_data")]:
             self.client.force_login(user)
-            result = self.client.post(url, self.post_data(action="add_observation:obs", observation_timestamp_obs="2026-10-15T12:00", observation_value_obs="Controle", observation_note_obs="Notitie"))
+            result = self.client.post(url, self.post_data())
+            self.assertEqual(result.status_code, 302)
+            result = self.client.post(
+                url,
+                {
+                    "module": self.response.pk,
+                    "action": "add_observation:obs",
+                    "observation_timestamp_obs": "2026-10-15T12:00",
+                    "observation_value_obs": "Controle",
+                    "observation_note_obs": "Notitie",
+                },
+            )
             self.assertEqual(result.status_code, 302)
             record.refresh_from_db(); data = getattr(record, attribute)
             self.assertEqual(data["sheet"]["cells"]["r0"]["c1"], "36.75")
@@ -369,9 +384,20 @@ class MatrixWorkflowTests(TestCase):
     def test_empty_required_flexible_matrix_can_be_prefilled_and_published(self):
         self.client.force_login(self.teacher)
         result = self.client.post(self.base_url, self.post_data(empty_values()), follow=True)
-        self.assertContains(result, "Voorinvullen is optioneel.")
+        self.assertContains(
+            result,
+            "Kies in de casus of studentversies de nieuwe voorinvulling krijgen.",
+        )
+        self.assertContains(result, "Voorinvulling aangepast")
         self.module.refresh_from_db()
         self.assertEqual(self.module.base_data["sheet"]["cells"]["r0"]["c1"], "")
+        self.client.post(
+            reverse(
+                "dossier:teacher_published_module_resolve",
+                args=[self.case.pk, self.module.pk],
+            ),
+            {"action": "sync_students"},
+        )
         self.case.move_to_draft()
         self.case.save()
         result = self.client.post(
@@ -410,13 +436,18 @@ class MatrixWorkflowTests(TestCase):
         self.assertEqual(self.client.post(url, self.edit_data(field, definition)).status_code, 302)
         self.module.refresh_from_db(); field.refresh_from_db()
         self.assertEqual(self.module.base_data["sheet"]["cells"]["r0"]["c0"], "0012")
+        # Een lopend studentdossier van een gepubliceerde casus volgt de
+        # geslaagde wijziging meteen; de geweigerde wijziging hieronder niet.
+        self.response.refresh_from_db()
+        student_schema = self.response.schema
+        self.assertEqual(student_schema[0]["matrix_definition"], field.matrix_definition)
         definition["rows"].pop()
         result = self.client.post(url, self.edit_data(field, definition))
         self.assertContains(result, "voorinvulling verwijderen")
         field.refresh_from_db(); self.module.refresh_from_db(); self.response.refresh_from_db()
         self.assertEqual(len(field.matrix_definition["rows"]), 2)
         self.assertEqual(self.module.base_data["sheet"]["cells"]["r0"]["c0"], "0012")
-        self.assertEqual(self.response.schema[0]["matrix_definition"], sheet())
+        self.assertEqual(self.response.schema, student_schema)
 
     def test_schema_validation_errors_keep_submitted_definition(self):
         invalid = sheet(); invalid["cells"]["r0"]["c1"]["default"] = "geen getal"

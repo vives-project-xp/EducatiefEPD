@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% load static %}
+{% load static epd_filters %}
 {% block title %}Casussen | Educatief EPD{% endblock %}
 {% block content %}
 <main class="home">
@@ -55,29 +55,41 @@
           </strong>
         </div>
         {% if case.student_instance %}
-        <span class="state live">{{ case.student_instance.get_status_display }}</span>
+        <span class="state live">
+          {{ case.student_instance.get_status_display }}
+          {% if case.student_instance.has_unseen_case_changes %}
+            <span class="case-change-dot" title="De docent heeft de casus gewijzigd" aria-label="De docent heeft de casus gewijzigd"></span>
+          {% endif %}
+        </span>
+        {% elif case.awaiting_work_group %}
+        <span class="state">Wacht op werkgroep</span>
         {% else %}
         <span class="state">Nieuw</span>
         {% endif %}
       </header>
+      {% if case.work_group %}
+        <p class="work-group-line"><strong>Groepsopdracht · {{ case.work_group.name }}</strong> {{ case.work_group.member_names }}</p>
+      {% elif case.awaiting_work_group %}
+        <p class="work-group-line muted">Groepsopdracht: je docent deelt je nog in een werkgroep in.</p>
+      {% endif %}
       {% if case.student_instance %}
-        {% if case.student_instance.patient_image or case.student_instance.patient_context %}
+        {% if case.student_instance.patient_image or case.student_instance.introduction %}
         <div class="patient">
           {% if case.student_instance.patient_image %}
             <img src="{{ case.student_instance.patient_image }}" alt="Fictieve patiënt {{ case.student_instance.patient_name }}">
           {% endif %}
-          {% if case.student_instance.patient_context %}
-            <p>{{ case.student_instance.patient_context }}</p>
+          {% if case.student_instance.introduction %}
+            <p>{{ case.student_instance.introduction|rich_excerpt }}</p>
           {% endif %}
         </div>
         {% endif %}
-      {% elif case.patient.image or case.patient.context %}
+      {% elif case.patient.image or case.introduction %}
         <div class="patient">
           {% if case.patient.image %}
             <img src="{{ case.patient.image.url }}" alt="Fictieve patiënt {{ case.patient.name }}">
           {% endif %}
-          {% if case.patient.context %}
-            <p>{{ case.patient.context }}</p>
+          {% if case.introduction %}
+            <p>{{ case.introduction|rich_excerpt }}</p>
           {% endif %}
         </div>
       {% endif %}
@@ -106,14 +118,20 @@
         {% endfor %}
       </div>
       <footer>
+        {% if case.awaiting_work_group %}
+          <span class="muted">Nog niet beschikbaar</span>
+        {% else %}
         <a class="outline" href="{% url 'dossier:case_detail' case.id %}">Bekijk casus</a>
         <a class="primary" href="{% url 'dossier:dossier' case.id %}">
           {% if case.student_instance %}
             Hervat dossier
+          {% elif case.work_group %}
+            Open groepsdossier
           {% else %}
             Start casus
           {% endif %}
         </a>
+        {% endif %}
       </footer>
     </article>
     {% empty %}

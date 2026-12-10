@@ -1,4 +1,5 @@
 import json
+from uuid import uuid4
 
 from django import forms
 from django.utils.text import slugify
@@ -8,6 +9,7 @@ from django.core.exceptions import ValidationError
 from .matrix import blank, convert_base_values, empty_values, fingerprint, legacy_definition, normalize_definition
 from .widgets import PatientImageInput
 from .services import clean_html
+from .user_display import user_display_label
 
 from .models import (
     Assignment, Case, Education, FieldDefinition, LibraryField, LibraryTemplate,
@@ -19,19 +21,45 @@ def split_lines(value):
     return [line.strip() for line in value.splitlines() if line.strip()]
 
 
+def rich_text_widget(rows=4):
+    """Tekstvak dat epd-editor.js als TinyMCE-editor toont (class "rich")."""
+    return forms.Textarea(attrs={"rows": rows, "class": "rich"})
+
+
+class RichTextCleanMixin:
+    """Saneert de HTML van de velden in `rich_text_fields` bij het valideren."""
+
+    rich_text_fields = ()
+
+    def clean(self):
+        cleaned = super().clean()
+        for name in self.rich_text_fields:
+            if isinstance(cleaned.get(name), str):
+                cleaned[name] = clean_html(cleaned[name])
+        return cleaned
+
+
 class PatientForm(forms.ModelForm):
     class Meta:
         model = Patient
-        fields = ["name", "reference", "birth_date", "gender", "image", "context"]
+        fields = ["name", "birth_date", "gender", "image"]
         labels = {
-            "name": "Naam patiënt", "reference": "Fictieve referentie",
-            "birth_date": "Geboortedatum", "gender": "Geslacht",
-            "image": "Patiëntafbeelding", "context": "Korte context",
+            "name": "Naam patiënt", "birth_date": "Geboortedatum", "gender": "Geslacht",
+            "image": "Patiëntafbeelding",
         }
         widgets = {
             "birth_date": forms.DateInput(attrs={"type": "date"}),
             "image": PatientImageInput(attrs={"accept": "image/*"}),
         }
+
+    def save(self, commit=True):
+        patient = super().save(commit=False)
+        if not patient.reference:
+            patient.reference = f"AUTO-{uuid4().hex}"
+        if commit:
+            patient.save()
+            self.save_m2m()
+        return patient
 
     def clean_image(self):
         upload = self.cleaned_data.get("image")
@@ -40,19 +68,24 @@ class PatientForm(forms.ModelForm):
         return upload
 
 
-class CaseForm(forms.ModelForm):
+class CaseForm(RichTextCleanMixin, forms.ModelForm):
+    rich_text_fields = ("introduction",)
+
     class Meta:
         model = Case
-        fields = ["title", "education", "course", "introduction", "learning_objectives"]
+        fields = ["title", "education", "course", "introduction"]
         labels = {
             "title": "Titel van de casus", "education": "Opleiding",
             "course": "Opleidingsonderdeel",
-            "introduction": "Inleiding", "learning_objectives": "Leerdoelen",
+            "introduction": "Casusinformatie",
         }
-        widgets = {
-            "introduction": forms.Textarea(attrs={"rows": 5}),
-            "learning_objectives": forms.Textarea(attrs={"rows": 4}),
+        help_texts = {
+            "introduction": (
+                "Kies zelf wat studenten bij de start van de casus lezen, bijvoorbeeld "
+                "de context van de patiënt, een inleiding en de leerdoelen."
+            ),
         }
+        widgets = {"introduction": rich_text_widget(rows=12)}
 
 
 class AssignmentForm(forms.ModelForm):
@@ -77,7 +110,9 @@ class AssignmentForm(forms.ModelForm):
         return clean_html(self.cleaned_data.get("content") or "")
 
 
-class ModuleForm(forms.ModelForm):
+class ModuleForm(RichTextCleanMixin, forms.ModelForm):
+    rich_text_fields = ("instructions",)
+
     class Meta:
         model = Module
         fields = ["title", "kind", "instructions", "position"]
@@ -85,7 +120,7 @@ class ModuleForm(forms.ModelForm):
             "title": "Naam dossieronderdeel", "kind": "Type",
             "instructions": "Instructies", "position": "Volgorde",
         }
-        widgets = {"instructions": forms.Textarea(attrs={"rows": 4})}
+        widgets = {"instructions": rich_text_widget()}
 
 
 class FieldConfigurationForm(forms.ModelForm):
@@ -217,7 +252,9 @@ class ModuleFieldForm(FieldConfigurationForm):
         }
 
 
-class LibraryTemplateForm(forms.ModelForm):
+class LibraryTemplateForm(RichTextCleanMixin, forms.ModelForm):
+    rich_text_fields = ("description", "instructions")
+
     class Meta:
         model = LibraryTemplate
         fields = ["title", "description", "category", "education", "theme", "instructions"]
@@ -226,12 +263,14 @@ class LibraryTemplateForm(forms.ModelForm):
             "education": "Opleiding", "theme": "Thema", "instructions": "Instructies",
         }
         widgets = {
-            "description": forms.Textarea(attrs={"rows": 3}),
-            "instructions": forms.Textarea(attrs={"rows": 4}),
+            "description": rich_text_widget(rows=3),
+            "instructions": rich_text_widget(),
         }
 
 
-class LibraryDossierForm(forms.ModelForm):
+class LibraryDossierForm(RichTextCleanMixin, forms.ModelForm):
+    rich_text_fields = ("description",)
+
     existing_modules = forms.ModelMultipleChoiceField(
         label="Bestaande bibliotheekonderdelen",
         queryset=LibraryTemplate.objects.none(),
@@ -255,7 +294,7 @@ class LibraryDossierForm(forms.ModelForm):
             "title": "Naam van het dossier", "description": "Beschrijving",
             "education": "Opleiding",
         }
-        widgets = {"description": forms.Textarea(attrs={"rows": 3})}
+        widgets = {"description": rich_text_widget(rows=3)}
 
     def __init__(
         self, *args, education_queryset=None, module_queryset=None, **kwargs
@@ -408,11 +447,11 @@ class LibraryDossierForm(forms.ModelForm):
                 validated_modules.append({
                     "title": title,
                     "category": category,
-                    "description": module.get("description", "")[:2000]
+                    "description": clean_html(module.get("description", ""))
                     if isinstance(module.get("description", ""), str) else "",
                     "theme": module.get("theme", "")[:120]
                     if isinstance(module.get("theme", ""), str) else "",
-                    "instructions": module.get("instructions", "")[:2000]
+                    "instructions": clean_html(module.get("instructions", ""))
                     if isinstance(module.get("instructions", ""), str) else "",
                     "fields": validated_fields,
                 })
@@ -433,6 +472,10 @@ class EducationForm(forms.ModelForm):
 
 
 class TeachingGroupForm(forms.ModelForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["teacher"].label_from_instance = user_display_label
+
     class Meta:
         model = TeachingGroup
         fields = ["name", "education", "teacher"]
@@ -465,15 +508,40 @@ class LibraryFieldForm(FieldConfigurationForm):
 
 
 class ReviewForm(forms.Form):
-    field_order = ["feedback", "status"]
-
+    # Lege eerste keuze: een beoordeling moet bewust gekozen worden, zodat
+    # niemand per ongeluk "Goedgekeurd" bewaart.
     status = forms.ChoiceField(
         label="Beoordeling",
-        choices=[("approved", "Goedgekeurd"), ("resubmit", "Opnieuw inleveren")],
+        choices=[
+            ("", "— Kies beoordeling —"),
+            ("approved", "Goedgekeurd"),
+            ("resubmit", "Opnieuw inleveren"),
+        ],
+        error_messages={"required": "Kies een beoordeling."},
     )
 
     def clean_feedback(self):
         return clean_html(self.cleaned_data.get("feedback") or "")
     feedback = forms.CharField(
         label="Feedback", required=False, widget=forms.Textarea(attrs={"rows": 3, "class": "js-tinymce"})
+    )
+
+
+class ModuleFeedbackForm(forms.Form):
+    feedback = forms.CharField(
+        label="Feedback bij deze registratie",
+        required=False,
+        widget=forms.Textarea(attrs={"rows": 3, "class": "js-tinymce"}),
+    )
+    revision_requested = forms.BooleanField(
+        label="Student moet deze registratie aanpassen",
+        required=False,
+    )
+
+
+class FinalFeedbackForm(forms.Form):
+    final_feedback = forms.CharField(
+        label="Algemene feedback",
+        required=False,
+        widget=forms.Textarea(attrs={"rows": 4, "class": "js-tinymce"}),
     )

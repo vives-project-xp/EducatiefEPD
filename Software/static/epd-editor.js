@@ -1,50 +1,116 @@
-document.addEventListener('DOMContentLoaded', () => {
-  tinymce.init({
-    selector: '.rich, .dynamic-field textarea, .answer-form textarea, .js-tinymce',
-    license_key: 'gpl',
-    base_url: '/static/tinymce',
-    suffix: '.min',
-    // language: 'nl',            // needs the nl language file in static/tinymce/langs/
-    menubar: false,
-    statusbar: false,
-    plugins: 'lists link table image autoresize',
-    toolbar: 'undo redo | blocks bold italic forecolor backcolor bullist numlist newdocument | image importdocx exportdocx',
-    color_cols: 5,
-    setup(editor) {
-      editor.ui.registry.addButton('uploadimage', {
-      text: 'Upload image',
-      icon: 'image',
-      onAction: () => {
-        const input = document.createElement('input');
-        input.type = 'file';
-        input.accept = 'image/*';
+const RICH_TEXT_SELECTOR = 'textarea.rich, .dynamic-field textarea, .answer-form textarea, .js-tinymce';
+// Afbeeldingen worden als base64 in de tekst bewaard. Het volledige formulier mag
+// standaard maximaal 2,5 MB zijn (Django), daarom een grens per afbeelding.
+const MAX_IMAGE_BYTES = 1.5 * 1024 * 1024;
 
-        input.onchange = () => {
-          const file = input.files?.[0];
-          if (!file) return;
-
-          const reader = new FileReader();
-
-          reader.onload = () => {
-            editor.insertContent(
-              `<img src="${reader.result}" alt="">`
-            );
-          };
-
-          reader.readAsDataURL(file);
-        };
-
-        input.click();
-      },
+const richTextConfig = {
+  license_key: 'gpl',
+  base_url: '/static/tinymce',
+  suffix: '.min',
+  menubar: false,
+  statusbar: false,
+  promotion: false,
+  plugins: 'lists link table image',
+  toolbar: 'undo redo | blocks bold italic forecolor backcolor bullist numlist newdocument | image | importdocx exportdocx',
+  color_cols: 5,
+  // Eén afbeeldingknop: het venster van TinyMCE met een tabblad "Upload" (en alt-tekst).
+  image_uploadtab: true,
+  images_file_types: 'jpeg,jpg,png,gif,webp',
+  images_upload_handler: (blobInfo) => new Promise((resolve, reject) => {
+    const blob = blobInfo.blob();
+    if (blob.size > MAX_IMAGE_BYTES) {
+      reject({message: 'De afbeelding is te groot (maximaal 1,5 MB).', remove: true});
+      return;
+    }
+    resolve(`data:${blob.type};base64,${blobInfo.base64()}`);
+  }),
+  setup(editor) {
+    editor.on('change input', () => {
+      const target = editor.getElement();
+      target?.dispatchEvent(new Event('epd:dirty', {bubbles: true}));
     });
-      editor.ui.registry.addButton('importdocx', {
-        text: 'Import Word', onAction: () => importDocx(editor),
+    editor.ui.registry.addButton('importdocx', {
+      text: 'Import Word', onAction: () => importDocx(editor),
+    });
+    editor.ui.registry.addButton('exportdocx', {
+      text: 'Export Word', onAction: () => exportDocx(editor),
+    });
+  },
+};
+
+// Voor tekstvakken die pas later in de pagina komen (bv. nieuwe modules in het
+// dossiersjabloonformulier).
+window.epdRichText = {
+  init(root) {
+    if (typeof tinymce === 'undefined' || !root) return;
+    root.querySelectorAll('textarea.rich').forEach((target) => {
+      if (!tinymce.get(target.id)) tinymce.init({...richTextConfig, target});
+    });
+  },
+  remove(root) {
+    if (typeof tinymce === 'undefined' || !root) return;
+    tinymce.get().filter((editor) => root.contains(editor.getElement()))
+      .forEach((editor) => editor.remove());
+  },
+};
+
+document.addEventListener('DOMContentLoaded', () => {
+  const browser = document.defaultView;
+  const navigation = document.querySelector('.form-navigation');
+
+  if (navigation) {
+    const selectForm = (key) => {
+      const buttons = [...navigation.querySelectorAll('[data-form-nav]')];
+      if (!buttons.some((item) => item.dataset.formNav === key)) return;
+      buttons.forEach((item) => {
+        item.classList.toggle('is-active', item.dataset.formNav === key);
+        item.setAttribute('aria-pressed', item.dataset.formNav === key ? 'true' : 'false');
       });
-      editor.ui.registry.addButton('exportdocx', {
-        text: 'Export Word', onAction: () => exportDocx(editor),
+      document.querySelectorAll('[data-function-form]').forEach((form) => {
+        form.hidden = form.dataset.functionForm !== key;
       });
-    },
+      document.querySelectorAll('[name="form"]').forEach((input) => {
+        input.value = key;
+      });
+    };
+
+    navigation.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-form-nav]');
+      if (!button) return;
+      const key = button.dataset.formNav;
+      const url = new URL(browser.location.href);
+      url.searchParams.set('form', key);
+      browser.history.pushState({}, '', url);
+      selectForm(key);
+    });
+
+    browser.addEventListener('popstate', () => {
+      const firstForm = navigation.querySelector('[data-form-nav]');
+      const key = new URL(browser.location.href).searchParams.get('form')
+        || (firstForm && firstForm.dataset.formNav);
+      if (key) selectForm(key);
+    });
+  }
+
+  if (typeof tinymce !== 'undefined') {
+    tinymce.init({...richTextConfig, selector: RICH_TEXT_SELECTOR});
+  }
+
+  document.querySelectorAll('[data-nav-toggle]').forEach((button) => {
+    button.addEventListener('click', () => {
+      if (button.dataset.navUrl) {
+        browser.location.href = button.dataset.navUrl;
+        return;
+      }
+      const expanded = button.getAttribute('aria-expanded') === 'true';
+      document.querySelectorAll('[data-nav-toggle]').forEach((item) => {
+        item.setAttribute('aria-expanded', item === button && !expanded ? 'true' : 'false');
+        const panel = document.getElementById(item.getAttribute('aria-controls'));
+        if (panel) panel.hidden = item !== button || expanded;
+      });
+    });
   });
+
 });
 
 document.addEventListener("click", function (event) {
@@ -53,15 +119,21 @@ document.addEventListener("click", function (event) {
 
   const reviewField = button.closest(".review-field");
   const feedback = reviewField?.querySelector("textarea");
-  const answerElement = button.closest("article")?.querySelector(".student-answer");
+  const answerElement = button.closest("article")?.querySelector(".student-answer[data-current-answer]");
 
   if (!feedback || !answerElement) return;
 
-  // The student's answer is already rendered in the card; copy it as-is.
+  // The student's answer is already rendered (and sanitised) in the card; copy it as-is.
   const answer = answerElement.innerHTML;
 
   // Update TinyMCE if it manages this textarea, otherwise the raw field.
   const editor = typeof tinymce !== "undefined" ? tinymce.get(feedback.id) : null;
+  const current = editor ? editor.getContent({ format: "text" }) : feedback.value;
+  const hasMedia = editor ? /<img/i.test(editor.getContent()) : false;
+  if ((current.trim() || hasMedia) &&
+      !window.confirm("Het feedbackveld bevat al tekst. Wil je die vervangen door het antwoord van de student?")) {
+    return;
+  }
   if (editor) {
     editor.setContent(answer);
     editor.save();
@@ -76,35 +148,6 @@ function importDocx(editor) {
   const input = document.createElement('input');
   input.type = 'file';
   input.accept = '.docx';
-  file_picker_callback: (callback, value, meta) => {
-    if (meta.filetype !== 'image') return;
-
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = 'image/*';
-
-    input.onchange = () => {
-      const file = input.files[0];
-      if (!file) return;
-
-      const reader = new FileReader();
-
-      reader.onload = () => {
-        const id = 'blobid' + Date.now();
-        const blobCache = tinymce.activeEditor.editorUpload.blobCache;
-        const base64 = reader.result.split(',')[1];
-
-        const blobInfo = blobCache.create(id, file, base64);
-        blobCache.add(blobInfo);
-
-        callback(blobInfo.blobUri(), { title: file.name });
-      };
-
-      reader.readAsDataURL(file);
-    };
-
-    input.click();
-  },    
   input.onchange = async () => {
     if (!input.files[0]) return;
     const body = new FormData();
@@ -112,10 +155,8 @@ function importDocx(editor) {
     body.append('csrfmiddlewaretoken', document.querySelector('[name=csrfmiddlewaretoken]').value);
     const response = await fetch('/import/docx/', { method: 'POST', body });
     let data = {};
-    try { data = await response.json(); } catch (e) {}  
+    try { data = await response.json(); } catch (e) {}
     if (!response.ok) return alert(data.error || `Import mislukt (HTTP ${response.status}).`);
-    console.log(data.html);
-    console.log('Images:', data.html.match(/<img\b[^>]*>/gi));  
     editor.insertContent(data.html);
   };
   input.click();
@@ -156,3 +197,24 @@ function exportDocx(editor) {
     },
   });
 }
+// Beoordelingspagina: alle modules van het patiëntendossier in één keer open-/dichtklappen.
+document.addEventListener("click", function (event) {
+  const button = event.target.closest("[data-toggle-modules]");
+  if (!button) return;
+  const details = [...button.closest("section").querySelectorAll("details.response-detail")];
+  const open = !details.every(item => item.open);
+  details.forEach(item => { item.open = open; });
+  button.textContent = open ? "Alles dichtklappen" : "Alles openklappen";
+});
+// Na het bewaren van feedback bij een registratie keert de pagina terug naar #registratie-<id>: die openklappen.
+function openModuleFromHash() {
+  if (!location.hash.startsWith("#registratie-")) return;
+  const target = document.getElementById(location.hash.slice(1));
+  if (target && target.matches("details.response-detail")) {
+    target.open = true;
+    target.scrollIntoView();
+  }
+}
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", openModuleFromHash);
+else openModuleFromHash();
+window.addEventListener("hashchange", openModuleFromHash);

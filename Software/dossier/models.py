@@ -5,6 +5,8 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 
+from .function_types import FUNCTION_TYPE_CHOICES
+from .user_display import user_display_label
 
 class Education(models.Model):
     name = models.CharField(max_length=120, unique=True)
@@ -27,6 +29,7 @@ class Profile(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="epd_profile"
     )
     role = models.CharField(max_length=20, choices=Role.choices, default=Role.STUDENT)
+    oidc_username = models.CharField(max_length=255, blank=True)
     education = models.ForeignKey(
         Education, on_delete=models.SET_NULL, null=True, blank=True, related_name="profiles"
     )
@@ -89,8 +92,7 @@ class Patient(models.Model):
     gender = models.CharField(
         max_length=20, choices=Gender.choices, default=Gender.UNKNOWN, blank=True
     )
-    image = models.ImageField(upload_to=patient_image_path, blank=True)
-    context = models.CharField(max_length=280, blank=True)
+    image = models.ImageField(upload_to=patient_image_path, max_length=240, blank=True)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
@@ -122,13 +124,22 @@ class Case(models.Model):
         PUBLISHED = "published", "Gepubliceerd"
         ARCHIVED = "archived", "Gearchiveerd"
 
+    class WorkMode(models.TextChoices):
+        INDIVIDUAL = "individual", "Individueel"
+        GROUP = "group", "In groep"
+
     title = models.CharField(max_length=180)
     patient = models.OneToOneField(Patient, on_delete=models.PROTECT, related_name="case")
+    # Bij "In groep" werken studenten per werkgroep samen in één gedeelde studentversie.
+    work_mode = models.CharField(
+        max_length=16, choices=WorkMode.choices, default=WorkMode.INDIVIDUAL
+    )
     education = models.ForeignKey(Education, on_delete=models.PROTECT, related_name="cases")
     allowed_groups = models.ManyToManyField(TeachingGroup, blank=True, related_name="cases")
     course = models.CharField(max_length=180)
+    # Casusinformatie (TinyMCE): de docent kiest zelf wat studenten bij de start lezen
+    # (context, inleiding, leerdoelen, ...).
     introduction = models.TextField(blank=True)
-    learning_objectives = models.TextField(blank=True)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.DRAFT)
     published_at = models.DateTimeField(null=True, blank=True)
     archived_at = models.DateTimeField(null=True, blank=True)
@@ -162,12 +173,77 @@ class Case(models.Model):
         self.status = self.Status.ARCHIVED
         self.archived_at = timezone.now()
 
+    @property
+    def is_group_work(self):
+        return self.work_mode == self.WorkMode.GROUP
+
     def __str__(self):
         return self.title
 
     def save(self, *args, **kwargs):
         self.updated_at = timezone.now()
         super().save(*args, **kwargs)
+
+
+def user_display_name(user):
+    return user_display_label(user) or "Onbekend"
+
+
+class WorkGroup(models.Model):
+    """Werkgroep binnen één casus: de leden delen één studentversie."""
+
+    case = models.ForeignKey(Case, on_delete=models.CASCADE, related_name="work_groups")
+    name = models.CharField(max_length=120)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name="+",
+        null=True,
+        blank=True,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["case", "name"], name="unique_work_group_name")
+        ]
+
+    @property
+    def members(self):
+        return [membership.student for membership in self.memberships.all()]
+
+    @property
+    def member_names(self):
+        return ", ".join(user_display_name(member) for member in self.members)
+
+    def __str__(self):
+        return f"{self.name} ({self.case})"
+
+
+class WorkGroupMember(models.Model):
+    work_group = models.ForeignKey(WorkGroup, on_delete=models.CASCADE, related_name="memberships")
+    # Dubbel opgeslagen zodat de database afdwingt: maximaal één werkgroep per student per casus.
+    case = models.ForeignKey(Case, on_delete=models.CASCADE, related_name="+")
+    student = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="work_group_memberships"
+    )
+    added_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["student__first_name", "student__last_name", "student__username"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["case", "student"], name="unique_work_group_member_per_case"
+            )
+        ]
+
+    def save(self, *args, **kwargs):
+        self.case_id = self.work_group.case_id
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.student} in {self.work_group.name}"
 
 
 class LibraryTemplate(models.Model):
@@ -204,6 +280,25 @@ class LibraryTemplate(models.Model):
 
     def __str__(self):
         return f"{self.title} (v{self.version})"
+
+
+class LibraryTemplateFunction(models.Model):
+    template = models.ForeignKey(
+        LibraryTemplate, on_delete=models.CASCADE, related_name="function_links"
+    )
+    function = models.ForeignKey(
+        "FunctionDefinition", on_delete=models.CASCADE, related_name="template_links"
+    )
+    position = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["position", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["template", "function"], name="unique_library_template_function"
+            )
+        ]
 
 
 class LibraryDossier(models.Model):
@@ -265,6 +360,13 @@ class FunctionDefinition(models.Model):
     kind = models.CharField(max_length=16, choices=Kind.choices)
     std = models.BooleanField(default=False)
     locked = models.BooleanField(default=False)
+    locked_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="locked_functions",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     deleted_at = models.DateTimeField(null=True, blank=True)
 
@@ -291,19 +393,21 @@ class ManagedForm(models.Model):
 
 
 class ManagedQuestion(models.Model):
-    class FieldType(models.TextChoices):
-        IMAGE = "image", "Afbeelding weergeven"
-        LINK = "link", "Hyperlink"
-        INFO = "info", "Toelichting"
-        IMAGE_UPLOAD = "imageUpload", "Afbeelding uploaden"
-        FILE_UPLOAD = "fileUpload", "Bestand uploaden"
-        DATE = "date", "Datum"
-        DATETIME = "dateTime", "Datum en tijd"
-        NUMBER = "number", "Getal"
-        MATRIX = "matrix", "Matrix (maximaal 2)"
-        MULTIPLE_CHOICE = "multipleChoice", "Meerkeuze"
-        TEXT = "text", "Tekst"
-        TIME = "time", "Tijd"
+    class FieldType:
+        IMAGE = "image"
+        LINK = "link"
+        INFO = "info"
+        IMAGE_UPLOAD = "imageUpload"
+        FILE_UPLOAD = "fileUpload"
+        DATE = "date"
+        DATETIME = "dateTime"
+        NUMBER = "number"
+        MATRIX = "matrix"
+        MULTIPLE_CHOICE = "multipleChoice"
+        TEXT = "text"
+        OBSERVATION = "observation"
+        values = tuple(key for key, _ in FUNCTION_TYPE_CHOICES)
+        choices = FUNCTION_TYPE_CHOICES
 
     form = models.ForeignKey(ManagedForm, on_delete=models.CASCADE, related_name="questions")
     position = models.PositiveIntegerField(default=0)
@@ -314,9 +418,10 @@ class ManagedQuestion(models.Model):
     options = models.JSONField(default=list, blank=True)
     columns = models.JSONField(default=list, blank=True)
     rows = models.JSONField(default=list, blank=True)
+    matrix_definition = models.JSONField(default=dict, blank=True)
     url = models.URLField(max_length=1000, blank=True)
     button_text = models.CharField(max_length=180, blank=True)
-    image = models.ImageField(blank=True)
+    image = models.TextField(blank=True)
     caption = models.CharField(max_length=280, blank=True)
     explanation = models.TextField(blank=True)
 
@@ -353,6 +458,22 @@ class Module(models.Model):
 
     def __str__(self):
         return f"{self.case}: {self.title}"
+
+
+class CaseFunctionSnapshot(models.Model):
+    module = models.ForeignKey(
+        Module, on_delete=models.CASCADE, related_name="function_snapshots"
+    )
+    source_function_id = models.PositiveIntegerField(null=True, blank=True)
+    active = models.BooleanField(default=True)
+    title = models.CharField(max_length=180)
+    kind = models.CharField(max_length=16)
+    position = models.PositiveIntegerField(default=0)
+    definition = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["position", "id"]
 
 
 class FieldDefinition(models.Model):
@@ -458,32 +579,75 @@ class StudentCase(models.Model):
         REVIEWED = "reviewed", "Beoordeeld"
 
     case = models.ForeignKey(Case, on_delete=models.PROTECT, related_name="student_cases")
+    # Een studentversie hoort bij precies één student óf bij één werkgroep.
     student = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="student_cases"
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="student_cases",
+        null=True,
+        blank=True,
+    )
+    work_group = models.OneToOneField(
+        WorkGroup,
+        on_delete=models.PROTECT,
+        related_name="student_case",
+        null=True,
+        blank=True,
     )
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.ACTIVE)
     case_title = models.CharField(max_length=180, blank=True)
     course = models.CharField(max_length=180, blank=True)
     introduction = models.TextField(blank=True)
-    learning_objectives = models.TextField(blank=True)
     patient_name = models.CharField(max_length=120, blank=True)
     patient_reference = models.CharField(max_length=40, blank=True)
     patient_image = models.CharField(max_length=240, blank=True)
-    patient_context = models.CharField(max_length=280, blank=True)
+    has_unseen_case_changes = models.BooleanField(default=False)
     started_at = models.DateTimeField(auto_now_add=True)
     submitted_at = models.DateTimeField(null=True, blank=True)
     reviewed_at = models.DateTimeField(null=True, blank=True)
+    final_feedback = models.TextField(blank=True)
+    final_feedback_at = models.DateTimeField(null=True, blank=True)
+    final_feedback_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name="+",
+        null=True,
+        blank=True,
+    )
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ["-updated_at"]
         constraints = [
-            models.UniqueConstraint(fields=["case", "student"], name="unique_student_case")
+            models.UniqueConstraint(fields=["case", "student"], name="unique_student_case"),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(student__isnull=False, work_group__isnull=True)
+                    | models.Q(student__isnull=True, work_group__isnull=False)
+                ),
+                name="student_case_single_owner",
+            ),
         ]
 
     @property
     def locked(self):
         return self.status in {self.Status.SUBMITTED, self.Status.REVIEWED}
+
+    @property
+    def is_group(self):
+        return self.work_group_id is not None
+
+    @property
+    def owner_name(self):
+        if self.work_group_id is not None:
+            return self.work_group.name
+        return user_display_name(self.student)
+
+    @property
+    def members(self):
+        if self.work_group_id is not None:
+            return self.work_group.members
+        return [self.student] if self.student_id else []
 
     @property
     def progress(self):
@@ -496,7 +660,7 @@ class StudentCase(models.Model):
         return round(completed / total * 100)
 
     def __str__(self):
-        return f"{self.student.get_username()} - {self.case_title or self.case}"
+        return f"{self.owner_name} - {self.case_title or self.case}"
 
 
 class AssignmentSubmission(models.Model):
@@ -525,6 +689,16 @@ class AssignmentSubmission(models.Model):
     feedback = models.TextField(blank=True)
     submitted_at = models.DateTimeField(null=True, blank=True)
     reviewed_at = models.DateTimeField(null=True, blank=True)
+    # Wie het antwoord laatst wijzigde en een teller die bij elke antwoordwijziging
+    # stijgt; zo overschrijft een groepslid niet ongemerkt andermans werk.
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name="+",
+        null=True,
+        blank=True,
+    )
+    revision = models.PositiveIntegerField(default=0)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -535,12 +709,54 @@ class AssignmentSubmission(models.Model):
             )
         ]
 
+    @property
+    def updated_by_name(self):
+        return user_display_name(self.updated_by) if self.updated_by_id else ""
+
     def hydrate_from_source(self):
         if self.assignment:
             self.phase = self.assignment.phase
             self.title = self.assignment.title
             self.content = self.assignment.content
             self.position = self.assignment.position
+
+
+class AssignmentReview(models.Model):
+    """Eén beoordelingsronde van een opdracht, met het antwoord van dat moment."""
+
+    submission = models.ForeignKey(
+        AssignmentSubmission, on_delete=models.CASCADE, related_name="reviews"
+    )
+    round = models.PositiveIntegerField()
+    answer = models.TextField(blank=True)
+    status = models.CharField(max_length=20, choices=AssignmentSubmission.Status.choices)
+    feedback = models.TextField(blank=True)
+    reviewer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name="epd_assignment_reviews",
+        null=True,
+        blank=True,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["round", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["submission", "round"], name="unique_assignment_review_round"
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.submission} - beoordeling {self.round}"
+
+
+def dossier_module_key(module_id, response_id=None):
+    """De enige sleutel van een dossieronderdeel in URL's en formulieren (?module=...,
+    name="module"): het id van de casusmodule, of "los-<registratie-id>" voor een
+    registratie waarvan de module verwijderd is (die vormt een eigen onderdeel)."""
+    return str(module_id) if module_id is not None else f"los-{response_id}"
 
 
 class ModuleResponse(models.Model):
@@ -550,6 +766,9 @@ class ModuleResponse(models.Model):
 
     student_case = models.ForeignKey(
         StudentCase, on_delete=models.CASCADE, related_name="module_responses"
+    )
+    source_template_id_snapshot = models.PositiveIntegerField(
+        null=True, blank=True, editable=False
     )
     module = models.ForeignKey(
         Module,
@@ -564,6 +783,19 @@ class ModuleResponse(models.Model):
     schema = models.JSONField(default=list, blank=True)
     position = models.PositiveIntegerField(default=0)
     data = models.JSONField(default=dict, blank=True)
+    source_data = models.JSONField(default=dict, blank=True)
+    feedback = models.TextField(blank=True)
+    feedback_at = models.DateTimeField(null=True, blank=True)
+    feedback_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name="+",
+        null=True,
+        blank=True,
+    )
+    # Docent vraagt de student deze registratie aan te passen; heropent de
+    # studentversie en wordt gewist zodra de student het dossier opnieuw indient.
+    revision_requested = models.BooleanField(default=False)
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.CONCEPT)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -572,6 +804,16 @@ class ModuleResponse(models.Model):
         null=True,
         blank=True,
     )
+    # Laatste student die de inhoud wijzigde; revision stijgt bij elke
+    # inhoudswijziging (conflictdetectie bij samenwerken in groep).
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name="+",
+        null=True,
+        blank=True,
+    )
+    revision = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -581,12 +823,19 @@ class ModuleResponse(models.Model):
     @property
     def author_name(self):
         if self.created_by:
-            return self.created_by.get_full_name() or self.created_by.get_username()
+            return user_display_label(self.created_by)
+        if self.student_case.work_group_id is not None:
+            return "Groep"
         return "Onbekend"
 
     @property
     def display_name(self):
         return f"{self.author_name} – {timezone.localtime(self.created_at):%d-%m-%Y %H:%M}"
+
+    @property
+    def module_key(self):
+        """Sleutel van het dossieronderdeel van deze registratie (zie dossier_module_key)."""
+        return dossier_module_key(self.module_id, self.id)
 
     def hydrate_from_source(self):
         if self.module:
@@ -596,43 +845,73 @@ class ModuleResponse(models.Model):
             self.position = self.module.position
             self.schema = [field.as_schema() for field in self.module.fields.all()]
 
-class Registration(models.Model):
-    class Status(models.TextChoices):
-        CONCEPT = "concept", "Concept"
-        PUBLISHED = "published", "Gepubliceerd"
+    @property
+    def updated_by_name(self):
+        return user_display_name(self.updated_by) if self.updated_by_id else ""
 
-    class AuthorRole(models.TextChoices):
-        STAFF = "staff", "Docent/beheerder"
-        STUDENT = "student", "Student"
 
-    case = models.ForeignKey(Case, on_delete=models.CASCADE, related_name="registrations")
-    module = models.ForeignKey(Module, on_delete=models.SET_NULL, null=True, blank=True,
-                               related_name="registrations")
-    # snapshot, so later library changes never alter existing registrations
-    title = models.CharField(max_length=180, blank=True)
-    kind = models.CharField(max_length=24, choices=Module.Kind.choices, default=Module.Kind.FORM)
-    instructions = models.TextField(blank=True)
-    position = models.PositiveIntegerField(default=0)
-    schema = models.JSONField(default=list, blank=True)
-    data = models.JSONField(default=dict, blank=True)
+class Contribution(models.Model):
+    """Eén inhoudelijke actie van een student in een studentversie.
 
-    status = models.CharField(max_length=16, choices=Status.choices, default=Status.CONCEPT)
-    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
-                               null=True, blank=True, related_name="registrations")
-    author_role = models.CharField(max_length=16, choices=AuthorRole.choices)  # fixed at creation
-    copied_from = models.ForeignKey("self", on_delete=models.SET_NULL, null=True, blank=True,
-                                    related_name="copies")
+    Basis voor het overzicht "wie heeft wat ingevuld" bij groepswerk. De
+    tekentellingen zijn een indicatie, geen bewijs van wie het werk deed."""
+
+    class Kind(models.TextChoices):
+        REGISTRATION = "registration", "Registratie"
+        ASSIGNMENT = "assignment", "Opdracht"
+        CASE = "case", "Dossier"
+
+    class Action(models.TextChoices):
+        CREATED = "created", "aangemaakt"
+        UPDATED = "updated", "bewerkt"
+        PUBLISHED = "published", "gepubliceerd"
+        UNPUBLISHED = "unpublished", "teruggezet naar concept"
+        DELETED = "deleted", "verwijderd"
+        SUBMITTED = "submitted", "ingediend"
+
+    student_case = models.ForeignKey(
+        StudentCase, on_delete=models.CASCADE, related_name="contributions"
+    )
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name="+",
+        null=True,
+        blank=True,
+    )
+    # Naam op het moment van de actie: blijft leesbaar als het account verdwijnt.
+    author_name = models.CharField(max_length=512, blank=True)
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    action = models.CharField(max_length=16, choices=Action.choices)
+    module_response = models.ForeignKey(
+        ModuleResponse,
+        on_delete=models.SET_NULL,
+        related_name="contributions",
+        null=True,
+        blank=True,
+    )
+    submission = models.ForeignKey(
+        AssignmentSubmission,
+        on_delete=models.SET_NULL,
+        related_name="contributions",
+        null=True,
+        blank=True,
+    )
+    target_title = models.CharField(max_length=240, blank=True)
+    field_labels = models.JSONField(default=list, blank=True)
+    chars_added = models.PositiveIntegerField(default=0)
+    chars_removed = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(default=timezone.now)
-    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ["position", "created_at", "id"]
-        indexes = [models.Index(fields=["case", "module"]), models.Index(fields=["case", "author"])]
+        ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(fields=["student_case", "created_at"], name="contribution_case_time_idx")
+        ]
 
-    @property
-    def display_name(self):
-        who = (self.author.get_full_name() or self.author.get_username()) if self.author else "Onbekend"
-        return f"{who} – {timezone.localtime(self.created_at):%d-%m-%Y %H:%M}"
+    def __str__(self):
+        return f"{self.author_name} {self.get_action_display()} {self.target_title}"
+
 
 class AuditEvent(models.Model):
     actor = models.ForeignKey(
@@ -654,4 +933,3 @@ class AuditEvent(models.Model):
 
     def __str__(self):
         return f"{self.created_at}: {self.action}"
-    

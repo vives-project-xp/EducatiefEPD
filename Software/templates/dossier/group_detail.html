@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load epd_filters %}
 {% block title %}{{ group.name }} | Lesgroep{% endblock %}
 {% block content %}
 <main class="teacher-shell group-detail-shell">
@@ -6,7 +7,7 @@
     <div>
       <p class="eyebrow">{{ group.education.name }}</p>
       <h1>{{ group.name }}</h1>
-      <p>Docent: {{ group.teacher.get_full_name|default:group.teacher.username }}</p>
+      <p>Docent: {{ group.teacher|user_display_label }}</p>
     </div>
     <nav class="header-actions group-header-actions" aria-label="Lesgroepacties">
       <a class="outline" href="{% url 'dossier:group_edit' group.id %}">Groepsgegevens bewerken</a>
@@ -25,15 +26,13 @@
         <thead>
           <tr>
             <th scope="col">Student</th>
-            <th scope="col">E-mail</th>
             <th scope="col">Acties</th>
           </tr>
         </thead>
         <tbody>
-          {% for student in group.members.all %}
+          {% for student in group_members %}
             <tr>
-              <td>{{ student.get_full_name|default:student.username }}</td>
-              <td>{{ student.email|default:"Geen e-mailadres" }}</td>
+              <td>{{ student|user_display_label }}</td>
               <td>
                 <form method="post" action="{% url 'dossier:group_member_remove' group.id student.id %}">
                   {% csrf_token %}
@@ -43,7 +42,7 @@
             </tr>
           {% empty %}
             <tr>
-              <td colspan="3" class="group-member-empty">Nog geen studenten toegewezen.</td>
+              <td colspan="2" class="group-member-empty">Nog geen studenten toegewezen.</td>
             </tr>
           {% endfor %}
         </tbody>
@@ -60,7 +59,7 @@
         <label for="student_id">Student</label>
         <select name="student_id" id="student_id" required>
           {% for student in available_students %}
-            <option value="{{ student.id }}">{{ student.get_full_name|default:student.username }} ({{ student.email }})</option>
+            <option value="{{ student.id }}">{{ student|user_display_label }}</option>
           {% endfor %}
         </select>
       </div>

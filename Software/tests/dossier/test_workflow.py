@@ -1,8 +1,9 @@
 import json
 from django.contrib.auth import get_user_model
-from django.db import IntegrityError
+from django.db import IntegrityError, connection
 from django.core.exceptions import SuspiciousOperation
 from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 from datetime import timedelta
@@ -13,12 +14,15 @@ from dossier.models import (
     Assignment,
     AssignmentSubmission,
     Case,
+    CaseFunctionSnapshot,
     Education,
     ExternalIdentity,
     LibraryDossier,
+    LibraryDossierModule,
     FunctionDefinition,
     LibraryField,
     LibraryTemplate,
+    LibraryTemplateFunction,
     ManagedForm,
     ManagedQuestion,
     Patient,
@@ -27,7 +31,11 @@ from dossier.models import (
     TeachingGroup,
 )
 from dossier.auth import EpdOIDCAuthenticationBackend
-from dossier.services import copy_template_to_case, start_student_case
+from dossier.services import (
+    build_sidebar_structure, copy_template_to_case, create_case_structure,
+    ensure_default_templates, new_registration, start_student_case,
+)
+from dossier.matrix import legacy_definition
 from .fixtures import create_library_fixtures
 
 
@@ -140,22 +148,230 @@ class EpdWorkflowTests(TestCase):
         template.refresh_from_db()
         self.assertIn("Medicatiecheck", template.functions)
 
-    def test_teacher_cannot_manage_functions_in_section(self):
-        self.client.login(username="teacher", password="testpass")
+    def test_teacher_can_attach_and_detach_existing_functions(self):
+        self.client.force_login(self.teacher)
         template = LibraryTemplate.objects.create(
-            title="Onderdeel zonder functiemanagement",
+            title="Onderdeel voor docentfuncties",
+            category=LibraryTemplate.Category.MODULE,
+            education=self.education,
+            created_by=self.admin,
+        )
+        function = FunctionDefinition.objects.create(
+            title="Docentfunctie", kind=FunctionDefinition.Kind.FORM
+        )
+        deleted_function = FunctionDefinition.objects.create(
+            title="Verwijderde functie", kind=FunctionDefinition.Kind.FORM,
+            deleted_at=timezone.now(),
+        )
+        detail_url = reverse("dossier:library_detail", args=[template.id])
+
+        page = self.client.get(detail_url)
+        self.assertContains(page, "Functies")
+        self.assertContains(page, "Functie toevoegen")
+        self.assertContains(page, 'data-function-option data-title="Docentfunctie"')
+        self.assertNotContains(page, "Verwijderde functie")
+
+        response = self.client.post(detail_url, {
+            "action": "add_function", "function_ids": [str(function.id)],
+        })
+        self.assertRedirects(response, detail_url)
+        self.assertTrue(
+            LibraryTemplateFunction.objects.filter(
+                template=template, function=function
+            ).exists()
+        )
+        self.assertNotContains(
+            self.client.get(detail_url), 'data-function-option data-title="Docentfunctie"'
+        )
+
+        response = self.client.post(detail_url, {
+            "action": "add_function", "function_ids": [str(function.id)],
+        }, follow=True)
+        self.assertRedirects(response, detail_url)
+        self.assertContains(response, "kunnen niet aan dit onderdeel worden toegevoegd")
+
+        response = self.client.post(detail_url, {
+            "action": "remove_function", "function_id": str(function.id),
+        })
+        self.assertRedirects(response, detail_url)
+        self.assertFalse(
+            LibraryTemplateFunction.objects.filter(
+                template=template, function=function
+            ).exists()
+        )
+
+    def test_managed_function_link_is_snapshotted_into_case_copy(self):
+        self.client.force_login(self.admin)
+        function = FunctionDefinition.objects.create(
+            title="Intakefunctie", kind=FunctionDefinition.Kind.FORM
+        )
+        form = ManagedForm.objects.create(function=function, title=function.title)
+        ManagedQuestion.objects.create(
+            form=form, field_type=ManagedQuestion.FieldType.TEXT, question="Vraag"
+        )
+        template = LibraryTemplate.objects.create(
+            title="Onderdeel met beheerde functie",
             category=LibraryTemplate.Category.MODULE,
             created_by=self.teacher,
         )
-        response = self.client.get(reverse("dossier:library_detail", args=[template.id]))
-        self.assertEqual(response.status_code, 200)
-        self.assertNotContains(response, "Functies")
-
         response = self.client.post(
             reverse("dossier:library_detail", args=[template.id]),
-            {"action": "add_function", "new_function": "Medicatiecheck"},
+            {"action": "add_function", "function_ids": [function.id]},
         )
-        self.assertEqual(response.status_code, 403)
+        self.assertRedirects(response, reverse("dossier:library_detail", args=[template.id]))
+        self.assertTrue(
+            LibraryTemplateFunction.objects.filter(
+                template=template, function=function
+            ).exists()
+        )
+
+        module = copy_template_to_case(template, self.case)
+        snapshot = CaseFunctionSnapshot.objects.get(module=module)
+        self.assertEqual(snapshot.title, "Intakefunctie")
+        self.assertEqual(snapshot.definition["forms"][0]["questions"][0]["question"], "Vraag")
+        question = form.questions.get()
+        question.question = "Gewijzigd"
+        question.save(update_fields=["question"])
+        function.title = "Intakefunctie bijgewerkt"
+        function.save(update_fields=["title"])
+        snapshot.refresh_from_db()
+        self.assertEqual(snapshot.definition["forms"][0]["questions"][0]["question"], "Vraag")
+        live_page = self.client.get(reverse("dossier:function_detail", args=[function.id]))
+        self.assertEqual(live_page.context["function_data"]["title"], "Intakefunctie bijgewerkt")
+        self.assertEqual(
+            live_page.context["function_data"]["forms"][0]["questions"][0]["question"],
+            "Gewijzigd",
+        )
+        self.assertContains(
+            self.client.get(reverse("dossier:library_detail", args=[template.id])),
+            "Intakefunctie bijgewerkt",
+        )
+        library_dossier = LibraryDossier.objects.create(
+            title="Live structuur", education=self.education
+        )
+        LibraryDossierModule.objects.create(
+            dossier=library_dossier, template=template, position=0
+        )
+        library_page = self.client.get(reverse("dossier:library_list"))
+        live_structure = next(
+            dossier.structure
+            for dossier in library_page.context["dossiers"]
+            if dossier.id == library_dossier.id
+        )
+        self.assertEqual(
+            live_structure[0]["functions"][0]["title"],
+            "Intakefunctie bijgewerkt",
+        )
+
+        self.case.status = Case.Status.PUBLISHED
+        self.case.save(update_fields=["status"])
+        student_case, _ = start_student_case(self.case, self.student)
+        response = new_registration(student_case, module, author=self.student)
+        function_key = f"{snapshot.id}_{form.id}_{question.id}"
+        self.client.force_login(self.student)
+        page = self.client.get(
+            reverse("dossier:dossier", args=[self.case.id]),
+            {"module": response.module_key, "registratie": response.id},
+        )
+        self.assertContains(page, "Intakefunctie")
+        self.assertContains(page, "Vraag")
+        self.assertNotContains(page, "Gewijzigd")
+        self.assertContains(page, "<title>Intakefunctie | Dossier</title>", html=True)
+        self.assertContains(page, "<h1>Intakefunctie</h1>", html=True)
+        self.assertNotContains(page, "<h2>Intakefunctie</h2>", html=True)
+        self.assertContains(page, 'aria-current="page"')
+        self.assertContains(page, "dossier-content-grid single-form-layout")
+        fallback_page = self.client.get(
+            reverse("dossier:dossier", args=[self.case.id]),
+            {"module": response.module_key, "registratie": response.id, "function": "999999"},
+        )
+        self.assertEqual(fallback_page.status_code, 200)
+        self.assertContains(fallback_page, "<h1>Intakefunctie</h1>", html=True)
+        second_snapshot = CaseFunctionSnapshot.objects.create(
+            module=module,
+            title="Tweede functie",
+            kind=FunctionDefinition.Kind.FORM,
+            position=2,
+            definition={"forms": [{"id": "second", "title": "Tweede formulier", "questions": []}]},
+        )
+        second_page = self.client.get(
+            reverse("dossier:dossier", args=[self.case.id]),
+            {"module": response.module_key, "registratie": response.id, "function": second_snapshot.id},
+        )
+        self.assertEqual(second_page.status_code, 200)
+        self.assertContains(second_page, "<h1>Tweede functie</h1>", html=True)
+        self.assertNotContains(second_page, "<h1>Intakefunctie</h1>", html=True)
+        self.client.post(
+            reverse("dossier:dossier", args=[self.case.id]),
+            {
+                "module": response.module_key, "registratie": response.id,
+                "action": "save",
+                f"function_{function_key}": "<p>Opmaak</p>",
+            },
+        )
+        response.refresh_from_db()
+        self.assertEqual(response.data["_functions"][function_key], "<p>Opmaak</p>")
+
+        with CaptureQueriesContext(connection) as baseline:
+            self.client.get(reverse("dossier:dossier", args=[self.case.id]))
+        for index in range(8):
+            CaseFunctionSnapshot.objects.create(
+                module=module,
+                title=f"Extra functie {index}",
+                kind=FunctionDefinition.Kind.FORM,
+                position=index + 1,
+                definition={"forms": []},
+            )
+        with CaptureQueriesContext(connection) as expanded:
+            self.client.get(reverse("dossier:dossier", args=[self.case.id]))
+        self.assertEqual(len(baseline), len(expanded))
+        sidebar = build_sidebar_structure(
+            list(
+                student_case.module_responses.select_related("module").prefetch_related(
+                    "module__function_snapshots"
+                )
+            )
+        )
+        function_titles = [
+            function["title"]
+            for item in sidebar
+            for function in item["functions"]
+        ]
+        self.assertIn("Extra functie 7", function_titles)
+
+    def test_teacher_can_manage_functions_in_section(self):
+        self.client.login(username="teacher", password="testpass")
+        template = LibraryTemplate.objects.create(
+            title="Onderdeel met functiemanagement",
+            category=LibraryTemplate.Category.MODULE,
+            created_by=self.teacher,
+        )
+        function = FunctionDefinition.objects.create(
+            title="Medicatiecheck", kind=FunctionDefinition.Kind.FORM
+        )
+        url = reverse("dossier:library_detail", args=[template.id])
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Functies")
+        self.assertContains(response, "Functie toevoegen")
+        self.assertContains(
+            response,
+            f'{reverse("dossier:library_list")}?manage_functions=1#function-management',
+        )
+
+        response = self.client.post(url, {
+            "action": "add_function", "function_ids": [str(function.id)],
+        })
+        self.assertRedirects(response, url)
+        self.assertTrue(
+            LibraryTemplateFunction.objects.filter(
+                template=template, function=function
+            ).exists()
+        )
+        self.assertContains(
+            self.client.get(url),
+            "Ga naar Functie beheer",
+        )
 
     def test_function_manager_is_teacher_accessible_and_sorts_search_results(self):
         self.client.login(username="teacher", password="testpass")
@@ -174,11 +390,99 @@ class EpdWorkflowTests(TestCase):
         response = self.client.get(reverse("dossier:function_management"), {"sort": "oldest"})
         self.assertEqual([item.title for item in response.context["functions"]], ["Zorg", "Alpha", "Zwangerschap"])
 
+    def test_function_management_is_embedded_and_opens_for_function_links(self):
+        self.client.login(username="teacher", password="testpass")
+        FunctionDefinition.objects.create(title="Zorg", kind=FunctionDefinition.Kind.GROUP)
+        FunctionDefinition.objects.create(title="Zwangerschap", kind=FunctionDefinition.Kind.FORM)
+
+        collapsed = self.client.get(reverse("dossier:library_list"))
+        self.assertContains(
+            collapsed,
+            'id="function-management" class="library-component-management-details"',
+        )
+        self.assertNotContains(
+            collapsed,
+            'href="/bibliotheek/functies-beheer/">Functie beheer',
+        )
+        self.assertNotContains(collapsed, 'id="function-management" class="library-component-management-details" open')
+
+        opened = self.client.get(reverse("dossier:library_list"), {
+            "manage_functions": "1",
+            "function_q": "zorg",
+            "function_sort": "za",
+        })
+        self.assertContains(opened, 'id="function-management" class="library-component-management-details" open')
+        self.assertEqual([item.title for item in opened.context["functions"]], ["Zorg"])
+        self.assertContains(opened, 'name="function_q" value="zorg"')
+        self.assertContains(opened, 'data-function-page="list"')
+        self.assertContains(opened, "Recent verwijderd")
+        self.assertContains(opened, 'aria-label="Nieuwe functie"')
+
+    def test_function_management_subpages_return_to_expanded_library_section(self):
+        self.client.force_login(self.teacher)
+        function = FunctionDefinition.objects.create(
+            title="Teruglinkfunctie", kind=FunctionDefinition.Kind.GROUP
+        )
+        return_link = (
+            f'href="{reverse("dossier:library_list")}'
+            '?manage_functions=1#function-management'
+        )
+        paths = (
+            reverse("dossier:function_management"),
+            reverse("dossier:function_type"),
+            reverse("dossier:function_deleted"),
+            reverse("dossier:function_detail", args=[function.id]),
+        )
+
+        for path in paths:
+            with self.subTest(path=path):
+                self.assertContains(self.client.get(path), return_link)
+
+    def test_deleting_function_from_embedded_list_returns_to_open_library_section(self):
+        self.client.force_login(self.teacher)
+        function = FunctionDefinition.objects.create(
+            title="Te verwijderen functie", kind=FunctionDefinition.Kind.GROUP
+        )
+        library_url = reverse("dossier:library_list")
+        list_page = self.client.get(library_url, {
+            "manage_functions": "1",
+            "function_q": function.title,
+        })
+        self.assertContains(list_page, function.title)
+
+        deleted = self.client.post(
+            reverse("dossier:function_action", args=[function.id]),
+            json.dumps({"action": "delete", "query": function.title}),
+            content_type="application/json",
+        )
+        self.assertEqual(deleted.status_code, 200)
+        self.assertEqual(deleted.json()["activeCount"], 0)
+        self.assertEqual(deleted.json()["deletedCount"], 1)
+        self.assertEqual(
+            deleted.json()["redirect"],
+            f"{library_url}?manage_functions=1#function-management",
+        )
+
+        refreshed_page = self.client.get(library_url, {
+            "manage_functions": "1",
+            "function_q": function.title,
+        })
+        self.assertContains(
+            refreshed_page,
+            'id="function-management" class="library-component-management-details" open',
+        )
+        self.assertNotContains(
+            refreshed_page, f'aria-label="Verwijderen: {function.title}"'
+        )
+
     def test_teacher_entry_and_creation_wizard_create_empty_records(self):
         self.client.login(username="teacher", password="testpass")
         library = self.client.get(reverse("dossier:library_list"))
-        self.assertContains(library, reverse("dossier:function_management"))
-        self.assertContains(library, "Functie beheer")
+        self.assertContains(library, "Functies beheren")
+        self.assertContains(library, "Modulebeheer")
+        self.assertContains(library, "Functiebeheer")
+        self.assertNotContains(library, "Functie beheer</a>")
+        self.assertNotContains(library, 'href="/bibliotheek/functies-beheer/">')
         self.assertEqual(FunctionDefinition.objects.count(), 0)
 
         response = self.client.post(reverse("dossier:function_type"), {"kind": "formulier"})
@@ -251,19 +555,22 @@ class EpdWorkflowTests(TestCase):
         self.client.get(reverse("dossier:function_management"))
         self.assertFalse(FunctionDefinition.objects.filter(id=function.id).exists())
 
-    def test_function_form_rejects_a_third_matrix(self):
+    def test_function_form_accepts_a_third_matrix(self):
         self.client.login(username="teacher", password="testpass")
         function = FunctionDefinition.objects.create(title="Matrices", kind=FunctionDefinition.Kind.GROUP)
         form = ManagedForm.objects.create(function=function, title="Invoer")
-        questions = [{"fieldType": ManagedQuestion.FieldType.MATRIX} for _ in range(3)]
+        definition = legacy_definition(["Rij"], ["Kolom"])
+        questions = [
+            {"fieldType": ManagedQuestion.FieldType.MATRIX, "matrixDefinition": definition}
+            for _ in range(3)
+        ]
         response = self.client.post(
             reverse("dossier:function_action", args=[function.id]),
             json.dumps({"action": "save_form", "formId": form.id, "title": form.title, "questions": questions}),
             content_type="application/json",
         )
-        self.assertEqual(response.status_code, 400)
-        self.assertTrue(response.json()["warning"])
-        self.assertEqual(form.questions.count(), 0)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(form.questions.count(), 3)
 
     def test_editor_includes_unsaved_change_guard_and_initially_disabled_save(self):
         self.client.login(username="teacher", password="testpass")
@@ -274,8 +581,19 @@ class EpdWorkflowTests(TestCase):
         self.assertContains(response, "function_management.js")
         script = (Path(__file__).resolve().parents[2] / "static" / "function_management.js").read_text(encoding="utf-8")
         self.assertIn("saveButton.disabled = true", script)
-        self.assertIn("saveButton.disabled = locked || !dirty", script)
+        self.assertIn("saveButton.disabled = isReadOnly() || !dirty", script)
+        self.assertIn("const isReadOnly = () => locked && !data.isManager", script)
+        self.assertIn('action: "duplicate_form"', script)
         self.assertIn("Er zijn niet-opgeslagen wijzigingen. Wil je die weggooien?", script)
+
+    def test_answer_editor_save_guard_and_error_retry_are_present(self):
+        script = (Path(__file__).resolve().parents[2] / "static" / "epd-save.js").read_text(encoding="utf-8")
+        self.assertIn("const states = new WeakMap()", script)
+        self.assertIn("button.disabled = !dirty || state.saving", script)
+        self.assertIn("event.target.closest('[data-form-save]')", script)
+        self.assertIn("const payload = {", script)
+        self.assertIn("fetch('/dossier/save-form/'", script)
+        self.assertIn("window.tinymce?.triggerSave", script)
 
     def test_opening_empty_library_does_not_seed_default_templates(self):
         LibraryTemplate.objects.all().delete()
@@ -309,7 +627,7 @@ class EpdWorkflowTests(TestCase):
 
         student_case, _ = start_student_case(self.case, self.student)
         copied_assignment = student_case.assignment_submissions.get()
-        copied_anamnese = student_case.module_responses.get(title="Anamnese")
+        copied_anamnese = new_registration(student_case, anamnese, author=self.student)
 
         self.case.introduction = "Gewijzigde inleiding"
         self.case.save()
@@ -449,14 +767,14 @@ class EpdWorkflowTests(TestCase):
     def test_teacher_can_create_patient_and_case_without_automatic_modules(self):
         self.client.login(username="teacher", password="testpass")
         response = self.client.post(reverse("dossier:teacher_case_create"), {
-            "patient-name": "Voorbeeld, Vera", "patient-reference": "TEST-002",
+            "patient-name": "Voorbeeld, Vera",
             "patient-birth_date": "", "patient-gender": "female",
-            "patient-image": "", "patient-context": "Andere symptomen",
+            "patient-image": "",
             "case-title": "Nieuwe casus", "case-education": str(self.education.id),
             "case-course": "Zorgkunde",
-            "case-introduction": "Inleiding", "case-learning_objectives": "Leerdoel",
+            "case-introduction": "<p>Context, inleiding en leerdoelen</p>",
         })
-        created = Case.objects.get(patient__reference="TEST-002")
+        created = Case.objects.get(patient__name="Voorbeeld, Vera")
         self.assertRedirects(response, reverse("dossier:teacher_case", args=[created.id]))
         self.assertEqual(created.status, Case.Status.DRAFT)
         self.assertEqual(created.modules.count(), 0)
@@ -515,7 +833,6 @@ class EpdWorkflowTests(TestCase):
         self.case.save()
         copy, _ = start_student_case(self.case, self.student)
         assignment_count = copy.assignment_submissions.count()
-        module_count = copy.module_responses.count()
         added_assignment = Assignment.objects.create(
             case=self.case, phase="Later", title="Nieuw", content="Nieuwe instructie", position=99,
         )
@@ -530,15 +847,18 @@ class EpdWorkflowTests(TestCase):
             self.assertFalse(created)
             self.assertEqual(reopened.pk, copy.pk)
             self.assertEqual(copy.assignment_submissions.count(), assignment_count + 1)
-            self.assertEqual(copy.module_responses.count(), module_count + 1)
+            # Registraties maakt de student zelf aan, ook voor later toegevoegde modules.
+            self.assertEqual(copy.module_responses.count(), 0)
         submission = copy.assignment_submissions.get(assignment=added_assignment)
         self.assertEqual(submission.content, "Nieuwe instructie")
         self.assertEqual(submission.answer, "")
         self.assertEqual(submission.status, AssignmentSubmission.Status.TODO)
-        self.assertEqual(copy.module_responses.get(module=added_module).title, "Extra")
+        self.client.force_login(self.student)
+        page = self.client.get(reverse("dossier:dossier", args=[self.case.id]))
+        self.assertIn(str(added_module.id), [item["key"] for item in page.context["sidebar"]])
         newer, _ = start_student_case(self.case, self.other_student)
         self.assertEqual(newer.assignment_submissions.count(), assignment_count + 1)
-        self.assertEqual(newer.module_responses.count(), module_count + 1)
+        self.assertEqual(newer.module_responses.count(), 0)
         self.assertNotEqual(newer.assignment_submissions.get(assignment=added_assignment).pk, submission.pk)
 
     def test_teacher_can_manage_group_and_copy_own_template(self):
@@ -582,6 +902,115 @@ class EpdWorkflowTests(TestCase):
         self.assertContains(response, "gekoppelde casussen")
         self.group.refresh_from_db()
         self.assertEqual(self.group.education, self.education)
+
+    def test_admin_group_form_lists_logged_in_teachers_by_email_and_username(self):
+        user_model = get_user_model()
+        logged_in_teacher = user_model.objects.create_user(
+            "oidc_logged_teacher", email="logged.teacher@example.test"
+        )
+        logged_in_teacher.epd_profile.role = Profile.Role.TEACHER
+        logged_in_teacher.epd_profile.oidc_username = "logged.teacher"
+        logged_in_teacher.epd_profile.save()
+        ExternalIdentity.objects.create(
+            user=logged_in_teacher,
+            issuer="https://auth.example.test/",
+            subject="logged-teacher",
+        )
+
+        teacher_without_oidc_login = user_model.objects.create_user(
+            "unlinked_teacher", email="unlinked.teacher@example.test"
+        )
+        teacher_without_oidc_login.epd_profile.role = Profile.Role.TEACHER
+        teacher_without_oidc_login.epd_profile.save()
+
+        teacher_without_email = user_model.objects.create_user("teacher_without_email")
+        teacher_without_email.epd_profile.role = Profile.Role.TEACHER
+        teacher_without_email.epd_profile.oidc_username = "teacher.without.email"
+        teacher_without_email.epd_profile.save()
+        ExternalIdentity.objects.create(
+            user=teacher_without_email,
+            issuer="https://auth.example.test/",
+            subject="teacher-without-email",
+        )
+
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse("dossier:group_create"))
+
+        self.assertEqual(response.status_code, 200)
+        teacher_field = response.context["form"].fields["teacher"]
+        self.assertCountEqual(
+            list(teacher_field.queryset), [logged_in_teacher, teacher_without_email]
+        )
+        self.assertEqual(
+            teacher_field.label_from_instance(logged_in_teacher),
+            "logged.teacher@example.test · logged.teacher",
+        )
+        self.assertEqual(
+            teacher_field.label_from_instance(teacher_without_email),
+            "teacher.without.email",
+        )
+        self.assertContains(response, "logged.teacher@example.test")
+        self.assertContains(response, "logged.teacher")
+        self.assertContains(response, "teacher.without.email")
+        self.assertNotContains(response, "oidc_logged_teacher")
+        self.assertNotContains(response, "unlinked.teacher@example.test")
+
+    def test_group_pages_show_email_and_authentik_username_without_oidc_hash(self):
+        user_model = get_user_model()
+        oidc_teacher = user_model.objects.create_user(
+            "oidc_teacher_hash", email="teacher@example.test"
+        )
+        oidc_teacher.epd_profile.role = Profile.Role.TEACHER
+        oidc_teacher.epd_profile.oidc_username = "authentik.teacher"
+        oidc_teacher.epd_profile.save()
+        ExternalIdentity.objects.create(
+            user=oidc_teacher,
+            issuer="https://auth.example.test/",
+            subject="group-page-teacher",
+        )
+        self.group.teacher = oidc_teacher
+        self.group.save()
+
+        self.student.email = "student@example.test"
+        self.student.save(update_fields=["email"])
+        self.student.epd_profile.oidc_username = "authentik.student"
+        self.student.epd_profile.save()
+        ExternalIdentity.objects.create(
+            user=self.student,
+            issuer="https://auth.example.test/",
+            subject="group-page-student",
+        )
+
+        self.other_student.email = "candidate@example.test"
+        self.other_student.save(update_fields=["email"])
+        self.other_student.epd_profile.oidc_username = "authentik.candidate"
+        self.other_student.epd_profile.save()
+        ExternalIdentity.objects.create(
+            user=self.other_student,
+            issuer="https://auth.example.test/",
+            subject="group-page-candidate",
+        )
+        self.group.members.remove(self.other_student)
+
+        self.client.force_login(self.admin)
+        list_response = self.client.get(reverse("dossier:group_list"))
+        detail_response = self.client.get(
+            reverse("dossier:group_detail", args=[self.group.id])
+        )
+
+        self.assertContains(
+            list_response, "teacher@example.test · authentik.teacher"
+        )
+        self.assertContains(
+            detail_response, "teacher@example.test · authentik.teacher"
+        )
+        self.assertContains(
+            detail_response, "student@example.test · authentik.student"
+        )
+        self.assertContains(
+            detail_response, "candidate@example.test · authentik.candidate"
+        )
+        self.assertNotContains(detail_response, "oidc_teacher_hash")
 
     def test_teacher_can_delete_group_without_deleting_student_dossiers(self):
         student_case, _ = start_student_case(self.case, self.student)
@@ -970,7 +1399,7 @@ class EpdWorkflowTests(TestCase):
         module = self.case.modules.get(source_template=template)
         original_kind = module.kind
         student_case, _ = start_student_case(self.case, self.student)
-        snapshot = student_case.module_responses.get(module=module)
+        snapshot = new_registration(student_case, module, author=self.student)
         original_schema = snapshot.schema
         self.client.post(reverse("dossier:library_field_delete", args=[template.id, field.id]))
         self.client.get(reverse("dossier:teacher_case", args=[self.case.pk]))
@@ -985,6 +1414,9 @@ class EpdWorkflowTests(TestCase):
         self.client.login(username="teacher", password="testpass")
         template = LibraryTemplate.objects.get(title="Anamnese")
         student_case, _ = start_student_case(self.case, self.student)
+        new_registration(
+            student_case, self.case.modules.get(source_template=template), author=self.student
+        )
         url = reverse("dossier:library_archive", args=[template.id])
         self.assertEqual(self.client.get(url).status_code, 405)
         self.assertRedirects(self.client.post(url), reverse("dossier:library_list"))
@@ -1032,7 +1464,9 @@ class EpdWorkflowTests(TestCase):
         self.case.publish()
         self.case.save()
         student_case, _ = start_student_case(self.case, self.student)
-        response = student_case.module_responses.get(title="Zwangerschapsdossier")
+        response = new_registration(
+            student_case, self.case.modules.get(title="Zwangerschapsdossier"), author=self.student
+        )
         field = next(item for item in response.schema if item["type"] == "number")
         self.client.login(username="student", password="testpass")
         self.client.post(reverse("dossier:dossier", args=[self.case.id]), {
@@ -1073,8 +1507,11 @@ class OidcIdentityTests(TestCase):
         self.backend = EpdOIDCAuthenticationBackend()
         self.issuer = "https://auth.example.test/application/o/epd/"
 
-    def login_as(self, subject, groups, email="shared@example.test"):
-        claims = {"sub": subject, "email": email, "groups": groups, "given_name": "Test"}
+    def login_as(self, subject, groups, email="shared@example.test", username=""):
+        claims = {
+            "sub": subject, "email": email, "groups": groups, "given_name": "Test",
+            "preferred_username": username,
+        }
         with patch.object(self.backend, "get_userinfo", return_value=claims):
             return self.backend.get_or_create_user("access", "id", {"iss": self.issuer, "sub": subject})
 
@@ -1102,6 +1539,16 @@ class OidcIdentityTests(TestCase):
         user.epd_profile.refresh_from_db()
         self.assertEqual(user.epd_profile.role, Profile.Role.STUDENT)
         self.assertFalse(user.is_staff)
+
+    def test_preferred_username_is_stored_separately_from_internal_oidc_username(self):
+        user = self.login_as(
+            "teacher-1", ["epd-docenten"], email="teacher@example.test",
+            username="authentik.teacher",
+        )
+
+        self.assertEqual(user.email, "teacher@example.test")
+        self.assertTrue(user.username.startswith("oidc_"))
+        self.assertEqual(user.epd_profile.oidc_username, "authentik.teacher")
 
     def test_missing_role_and_wrong_issuer_are_denied(self):
         with self.assertRaises(SuspiciousOperation):

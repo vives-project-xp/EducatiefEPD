@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load epd_filters %}
 {% block title %}{{ case.title }} | Docent{% endblock %}
 {% block content %}
 <main class="teacher-shell">
@@ -6,7 +7,7 @@
     <div>
       <p class="eyebrow">{{ case.course }}</p>
       <h1>{{ case.title }}</h1>
-      <p>{{ case.patient.name }} · {{ case.patient.reference }}</p>
+      <p>{{ case.patient.name }}</p>
     </div>
     <div class="header-actions"><span class="state status-{{ case.status }}">{{ case.get_status_display }}</span>
       <a class="outline" href="{% url 'dossier:teacher_case_edit' case.id %}">Patiënt aanpassen</a>
@@ -33,6 +34,11 @@
     </form>
     {% endif %}
     </div>
+    {% if case.status == 'published' %}
+      <p class="live-changes-note">
+        Gepubliceerd: wat je hier bewaart, is meteen zichtbaar voor studenten{% if live_version_count %} ({{ live_version_count }} {% if live_version_count == 1 %}studentversie wordt{% else %}studentversies worden{% endif %} bijgewerkt){% endif %}.{% if locked_version_count %} {{ locked_version_count }} ingediende {% if locked_version_count == 1 %}versie blijft{% else %}versies blijven{% endif %} ongewijzigd.{% endif %}
+      </p>
+    {% endif %}
   </div>
   <section class="editor-section">
     <div class="section-heading">
@@ -54,62 +60,148 @@
       <button class="outline button">Toewijzing bewaren</button>
     </form>
   </section>
-  {% if draft_module_change %}
-    <div class="library-removal-popup" role="dialog" aria-modal="true" aria-labelledby="draft-change-title">
-      <div class="library-removal-popup-content">
-        <p class="eyebrow">Bibliotheek gewijzigd</p>
-        <h2 id="draft-change-title">
-          {% if draft_change_is_removal %}
-            Dossiermodule verwijderd uit de bibliotheek
-          {% else %}
-            Dossiermodule aangepast in de bibliotheek
-          {% endif %}
-        </h2>
-        <p>
-          De module <strong>{{ draft_module_change.title }}</strong> is gewijzigd.
-          Kies welke versie je wilt behouden voor deze casus.
-        </p>
-        <div class="library-removal-actions">
-          <form method="post" action="{% url 'dossier:teacher_removed_module_resolve' case.id draft_module_change.id %}">
-            {% csrf_token %}
-            <input type="hidden" name="action" value="keep">
-            <button class="outline button" type="submit">Vorige versie behouden</button>
-          </form>
-          <form method="post" action="{% url 'dossier:teacher_removed_module_resolve' case.id draft_module_change.id %}">
-            {% csrf_token %}
-            <button class="primary button" type="submit">Nieuwe versie gebruiken</button>
-          </form>
-        </div>
+  <section class="editor-section work-groups" id="werkgroepen">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">Werkvorm</p>
+        <h2>{% if case.is_group_work %}Groepsopdracht: werkgroepen{% else %}Individueel of in groep{% endif %}</h2>
       </div>
+      <form method="post" action="{% url 'dossier:teacher_case_work_groups' case.id %}" class="work-mode-form">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="set_mode">
+        {% if case.is_group_work %}
+          <input type="hidden" name="work_mode" value="individual">
+          <button class="outline button" {% if group_case_count %}disabled title="Er zijn al groepsdossiers gestart."{% endif %}>Terug naar individueel</button>
+        {% else %}
+          <input type="hidden" name="work_mode" value="group">
+          <button class="outline button">Maak er een groepsopdracht van</button>
+        {% endif %}
+      </form>
     </div>
-  {% endif %}
-  {% if case.status == 'published' and published_module_change %}
-    <div class="library-removal-popup" role="dialog" aria-modal="true" aria-labelledby="published-change-title">
+    {% if not case.is_group_work %}
+      <p>Elke student werkt nu in een eigen studentversie. Bij een groepsopdracht werken studenten per werkgroep samen in één gedeeld dossier, en zie je bij de beoordeling wie wat invulde.</p>
+    {% else %}
+      <p>Leden van een werkgroep delen één dossier. Studenten die nog niet zijn ingedeeld, kunnen de casus niet openen.</p>
+      <form method="post" action="{% url 'dossier:teacher_case_work_groups' case.id %}" class="editor-form work-group-create">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="create">
+        <label for="new_work_group_name">Nieuwe werkgroep</label>
+        <input id="new_work_group_name" name="name" maxlength="120" required placeholder="bv. Groep {{ work_groups|length|add:1 }}">
+        <button class="primary button">Werkgroep aanmaken</button>
+      </form>
+      {% if unassigned_students %}
+        <p class="muted">Nog niet ingedeeld: {% for student in unassigned_students %}{{ student|user_display_label }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+      {% endif %}
+      <div class="work-group-list">
+        {% for group in work_groups %}
+          <article class="work-group-card">
+            <header>
+              <form method="post" action="{% url 'dossier:teacher_case_work_groups' case.id %}" class="work-group-rename">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="rename">
+                <input type="hidden" name="group_id" value="{{ group.id }}">
+                <label class="visually-hidden" for="work_group_name_{{ group.id }}">Naam werkgroep</label>
+                <input id="work_group_name_{{ group.id }}" name="name" value="{{ group.name }}" maxlength="120" required>
+                <button class="text-button">Hernoemen</button>
+              </form>
+              {% if group.started_case %}
+                <a class="state status-{{ group.started_case.status }}" href="{% url 'dossier:teacher_student_case' group.started_case.id %}">{{ group.started_case.get_status_display }}</a>
+              {% else %}
+                <form method="post" action="{% url 'dossier:teacher_case_work_groups' case.id %}" onsubmit="return confirm('Werkgroep {{ group.name|escapejs }} verwijderen?');">
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="delete">
+                  <input type="hidden" name="group_id" value="{{ group.id }}">
+                  <button class="text-button danger">Verwijderen</button>
+                </form>
+              {% endif %}
+            </header>
+            <ul class="work-group-members">
+              {% for member in group.members %}
+                <li>
+                  <span>{{ member|user_display_label }}</span>
+                  <form method="post" action="{% url 'dossier:teacher_case_work_groups' case.id %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="remove_member">
+                    <input type="hidden" name="group_id" value="{{ group.id }}">
+                    <input type="hidden" name="student_id" value="{{ member.id }}">
+                    <button class="text-button danger" aria-label="{{ member|user_display_label }} uit {{ group.name }} halen">Uit groep</button>
+                  </form>
+                </li>
+              {% empty %}
+                <li class="muted">Nog geen leden.</li>
+              {% endfor %}
+            </ul>
+            {% if unassigned_students %}
+              <form method="post" action="{% url 'dossier:teacher_case_work_groups' case.id %}" class="work-group-add">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="add_member">
+                <input type="hidden" name="group_id" value="{{ group.id }}">
+                <label class="visually-hidden" for="work_group_add_{{ group.id }}">Student toevoegen aan {{ group.name }}</label>
+                <select id="work_group_add_{{ group.id }}" name="student_id" required>
+                  <option value="">Student toevoegen…</option>
+                  {% for student in unassigned_students %}
+                    <option value="{{ student.id }}">{{ student|user_display_label }}</option>
+                  {% endfor %}
+                </select>
+                <button class="outline button">Toevoegen</button>
+              </form>
+            {% endif %}
+          </article>
+        {% empty %}
+          <p class="empty-state">Nog geen werkgroepen. Maak hierboven een eerste groep aan.</p>
+        {% endfor %}
+      </div>
+    {% endif %}
+  </section>
+  {% if module_changes %}
+    <div class="library-removal-popup" role="dialog" aria-modal="true" aria-labelledby="library-changes-title">
       <div class="library-removal-popup-content">
         <p class="eyebrow">Bibliotheek gewijzigd</p>
-        <h2 id="published-change-title">
-          {% if published_change_is_removal %}
-            Dossiermodule verwijderd uit de bibliotheek
-          {% else %}
-            Dossiermodule aangepast in de bibliotheek
-          {% endif %}
-        </h2>
+        <h2 id="library-changes-title">Wijzigingen in dossieronderdelen</h2>
         <p>
-          De module <strong>{{ published_module_change.title }}</strong> is gewijzigd.
-          Kies welke versie je wilt behouden voor de gepubliceerde casus en studentversies.
+          Kies per onderdeel welke versie je wilt behouden
+          {% if case.status == 'published' %}voor de gepubliceerde casus en studentversies{% else %}voor deze casus{% endif %}.
         </p>
-        <div class="library-removal-actions">
-          <form method="post" action="{% url 'dossier:teacher_published_module_resolve' case.id published_module_change.id %}">
-            {% csrf_token %}
-            <input type="hidden" name="action" value="keep">
-            <button class="outline button" type="submit">Vorige versie behouden</button>
-          </form>
-          <form method="post" action="{% url 'dossier:teacher_published_module_resolve' case.id published_module_change.id %}">
-            {% csrf_token %}
-            <input type="hidden" name="action" value="sync_students">
-            <button class="primary button" type="submit">Nieuwe versie gebruiken</button>
-          </form>
-        </div>
+        <ul class="library-change-list">
+          {% for change in module_changes %}
+            <li class="library-change-item">
+              <div>
+                <strong>{{ change.module.title }}</strong>
+                <span>{% if change.is_removal %}Verwijderd uit de bibliotheek{% elif change.is_base_data %}Voorinvulling aangepast{% else %}Aangepast in de bibliotheek{% endif %}</span>
+                {% if change.added_functions %}
+                  <p>Functie(s) toegevoegd: {% for title in change.added_functions %}<strong>{{ title }}</strong>{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+                {% endif %}
+                {% if change.removed_functions %}
+                  <p>Functie(s) verwijderd: {% for title in change.removed_functions %}<strong>{{ title }}</strong>{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+                {% endif %}
+              </div>
+              <div class="library-removal-actions">
+                {% if case.status == 'published' %}
+                  <form method="post" action="{% url 'dossier:teacher_published_module_resolve' case.id change.module.id %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="keep">
+                    <button class="outline button" type="submit">Vorige versie behouden</button>
+                  </form>
+                  <form method="post" action="{% url 'dossier:teacher_published_module_resolve' case.id change.module.id %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="sync_students">
+                    <button class="primary button" type="submit">Nieuwe versie gebruiken</button>
+                  </form>
+                {% else %}
+                  <form method="post" action="{% url 'dossier:teacher_removed_module_resolve' case.id change.module.id %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="keep">
+                    <button class="outline button" type="submit">Vorige versie behouden</button>
+                  </form>
+                  <form method="post" action="{% url 'dossier:teacher_removed_module_resolve' case.id change.module.id %}">
+                    {% csrf_token %}
+                    <button class="primary button" type="submit">Nieuwe versie gebruiken</button>
+                  </form>
+                {% endif %}
+              </div>
+            </li>
+          {% endfor %}
+        </ul>
       </div>
     </div>
   {% endif %}
@@ -161,7 +253,7 @@
             <span>{{ forloop.counter }}</span>
             <div>
               <small>{{ module.get_kind_display }}</small><strong>{{ module.title }}</strong>
-              <em>{{ module.registrations.count }} registratie(s)</em>
+              <em>{% if module.base_data %}Ingevuld{% else %}Nog in te vullen{% endif %}</em>
             </div>
             <b>›</b>
           </a>
@@ -201,27 +293,27 @@
       <div>
         <p class="eyebrow">Opvolging</p>
         <h2>Studentenversies</h2>
-      </div><span>{{ students|length }} studenten</span>
+      </div><span>{{ students|length }} {% if case.is_group_work %}versies{% else %}studenten{% endif %}</span>
     </div>
     <div class="progress-table">
       {% for item in students %}
         {% if item.student_case %}
           <a href="{% url 'dossier:teacher_student_case' item.student_case.id %}">
-            <strong>{{ item.student.get_full_name|default:item.student.username }}</strong>
+            <strong>{{ item.label }}{% if item.members %} <small class="muted">{{ item.members }}</small>{% endif %}</strong>
             <span>{{ item.status }}</span>
             <span>{{ item.progress }}%</span>
             <time>{{ item.student_case.updated_at|date:'d/m/Y H:i' }}</time>
           </a>
         {% else %}
           <div class="progress-table-row">
-            <strong>{{ item.student.get_full_name|default:item.student.username }}</strong>
+            <strong>{{ item.label }}{% if item.members %} <small class="muted">{{ item.members }}</small>{% endif %}</strong>
             <span>{{ item.status }}</span>
             <span>{{ item.progress }}%</span>
             <time>-</time>
           </div>
         {% endif %}
       {% empty %}
-        <p class="empty-state">Geen studenten in de gekoppelde lesgroepen.</p>
+        <p class="empty-state">{% if case.is_group_work %}Nog geen werkgroepen of studenten in de gekoppelde lesgroepen.{% else %}Geen studenten in de gekoppelde lesgroepen.{% endif %}</p>
       {% endfor %}
     </div>
   </section>

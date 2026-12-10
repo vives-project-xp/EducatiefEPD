@@ -5,17 +5,68 @@
 <main class="teacher-shell">
   <header class="page-bar">
     <div>
-      <p class="eyebrow">Studentenversie · {{ student_case.get_status_display }}</p>
-      <h1>{{ student_case.student.get_full_name|default:student_case.student.username }}</h1>
+      <p class="eyebrow">{% if student_case.is_group %}Groepsversie{% else %}Studentenversie{% endif %} · {{ student_case.get_status_display }}</p>
+      <h1>{{ student_case.owner_name }}</h1>
       <p>{{ student_case.case_title }} · voortgang {{ student_case.progress }}%</p>
+      {% if student_case.is_group %}<p class="work-group-line">Leden: {{ student_case.work_group.member_names|default:'geen' }}</p>{% endif %}
     </div>
     <a class="back" href="{% url 'dossier:teacher_case' student_case.case_id %}">← Casus</a>
   </header>
-  <div class="review-grid">
+  <div class="review-stack">
+    {% if contributions %}
+    <section class="editor-section contributions" id="bijdragen">
+      <h2>Bijdragen per groepslid</h2>
+      <p class="muted">Telt wat elk groepslid bewaarde in registraties en opdrachtantwoorden. Dit is een indicatie: wie typt of plakt, krijgt de tekens, ook als de groep samen nadacht.</p>
+      <div class="table-scroll">
+        <table class="contribution-table">
+          <thead>
+            <tr>
+              <th scope="col">Groepslid</th>
+              <th scope="col">Aandeel tekst</th>
+              <th scope="col">Tekens + / −</th>
+              <th scope="col">Registraties aangemaakt</th>
+              <th scope="col">Registraties bewerkt</th>
+              <th scope="col">Opdrachtantwoorden bewerkt</th>
+              <th scope="col">Laatste activiteit</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in contributions.members %}
+              <tr>
+                <th scope="row">{{ row.name }}{% if not row.is_member %} <small class="muted">(niet meer in groep)</small>{% endif %}</th>
+                <td><progress class="share-bar" aria-hidden="true" max="100" value="{{ row.share }}"></progress> {{ row.share }}%</td>
+                <td>+{{ row.chars_added }} / −{{ row.chars_removed }}</td>
+                <td>{{ row.registrations_created }}</td>
+                <td>{{ row.registration_edits }}</td>
+                <td>{{ row.assignment_edits }}</td>
+                <td>{% if row.last_activity %}{{ row.last_activity|date:"d-m-Y H:i" }}{% else %}–{% endif %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if contributions.timeline %}
+        <details class="contribution-timeline">
+          <summary>Tijdlijn ({{ contributions.timeline_total }} acties{% if contributions.timeline_total > contributions.timeline|length %}, laatste {{ contributions.timeline|length }} getoond{% endif %})</summary>
+          <ol>
+            {% for item in contributions.timeline %}
+              <li>
+                <time>{{ item.created_at|date:"d-m-Y H:i" }}</time>
+                <strong>{% if item.author %}{{ item.author|user_display_label }}{% else %}{{ item.author_name }}{% endif %}</strong>
+                {{ item.get_action_display }} {{ item.get_kind_display|lower }} <em>{{ item.target_title }}</em>
+                {% if item.field_labels %}<span class="muted">({{ item.field_labels|join:", " }})</span>{% endif %}
+                {% if item.chars_added or item.chars_removed %}<span class="muted">+{{ item.chars_added }} / −{{ item.chars_removed }}</span>{% endif %}
+              </li>
+            {% endfor %}
+          </ol>
+        </details>
+      {% endif %}
+    </section>
+    {% endif %}
     <section class="editor-section">
       <h2>Opdrachten</h2>
       {% for submission in student_case.assignment_submissions.all %}
-        <article class="review-item">
+        <article class="review-item" id="opdracht-{{ submission.id }}">
           <header>
             <div>
               <small>{{ submission.phase }}</small>
@@ -23,19 +74,62 @@
             </div>
             <span class="state status-{{ submission.status }}">{{ submission.get_status_display }}</span>
           </header>
-          <div class="student-answer">
-            {{ submission.answer|default:'Nog niet ingevuld'|safe_clean }}
-          </div>
-          {% if submission.status in 'approved,resubmit' %}
+          {% if student_case.is_group %}
+            {% include 'dossier/_contributors.html' with contributors=submission.contributors item=submission %}
+          {% endif %}
+          {% if submission.content %}
+            <details class="assignment-brief">
+              <summary>Opdracht bekijken</summary>
+              <div class="assignment-brief-content">{{ submission.content|rich_html }}</div>
+            </details>
+          {% endif %}
+          {% if submission.answer_changed_since_review %}
+            <div class="answer-compare">
+              <div>
+                <strong class="answer-label">Antwoord bij vorige beoordeling</strong>
+                <div class="student-answer">{{ submission.latest_review.answer|default:'Nog niet ingevuld'|rich_html }}</div>
+              </div>
+              <div>
+                <strong class="answer-label">Huidig antwoord</strong>
+                <div class="student-answer" data-current-answer>{{ submission.answer|default:'Nog niet ingevuld'|rich_html }}</div>
+              </div>
+            </div>
+          {% else %}
+            <div class="student-answer" data-current-answer>{{ submission.answer|default:'Nog niet ingevuld'|rich_html }}</div>
+          {% endif %}
+          {% if submission.has_review %}
             <div class="previous-review">
-              <strong>Vorige beoordeling: {{ submission.get_status_display }}</strong>
-              {% if submission.reviewed_at %}
+              <strong>
+                Vorige beoordeling{% if submission.latest_review %}: {{ submission.latest_review.get_status_display }}{% elif submission.status in 'approved,resubmit' %}: {{ submission.get_status_display }}{% endif %}
+              </strong>
+              {% if submission.latest_review %}
+                <small>{{ submission.latest_review.created_at|date:"d-m-Y H:i" }}{% if submission.latest_review.reviewer %} · {{ submission.latest_review.reviewer|user_display_label }}{% endif %}</small>
+              {% elif submission.reviewed_at %}
                 <small>{{ submission.reviewed_at|date:"d-m-Y H:i" }}</small>
               {% endif %}
-              {% if submission.feedback %}
-                <div class="previous-review-feedback">{{ submission.feedback|safe_clean }}</div>
+              {% if submission.latest_review and submission.latest_review.feedback %}
+                <div class="previous-review-feedback">{{ submission.latest_review.feedback|rich_html }}</div>
+              {% elif submission.feedback %}
+                <div class="previous-review-feedback">{{ submission.feedback|rich_html }}</div>
               {% endif %}
             </div>
+          {% if submission.earlier_reviews %}
+            <details class="review-history">
+              <summary>Eerdere beoordelingen ({{ submission.earlier_reviews|length }})</summary>
+              {% for review in submission.earlier_reviews %}
+                <div class="review-history-item">
+                  <strong>Beoordeling {{ review.round }}: {{ review.get_status_display }}</strong>
+                  <small>{{ review.created_at|date:"d-m-Y H:i" }}{% if review.reviewer %} · {{ review.reviewer|user_display_label }}{% endif %}</small>
+                  <span class="answer-label">Antwoord op dat moment</span>
+                  <div class="student-answer">{{ review.answer|default:'Nog niet ingevuld'|rich_html }}</div>
+                  {% if review.feedback %}
+                    <span class="answer-label">Feedback</span>
+                    <div class="previous-review-feedback">{{ review.feedback|rich_html }}</div>
+                  {% endif %}
+                </div>
+              {% endfor %}
+            </details>
+          {% endif %}
           {% endif %}
           {% if submission.status in 'submitted,approved,resubmit' %}
             <form method="post" class="review-form" action="{% url 'dossier:teacher_review_assignment' student_case.id submission.id %}">
@@ -44,6 +138,7 @@
                 <div class="review-field">
                   {{ submission.review_form.status.label_tag }}
                   {{ submission.review_form.status }}
+                  {{ submission.review_form.status.errors }}
                 </div>
               </div>
               <div class="review-field">
@@ -53,42 +148,96 @@
                     Importeer antwoord
                   </button>
                 </span>
-                {% if submission.review_form.feedback %}
-                  {{ submission.review_form.feedback }}
-                {% endif %}
+                {{ submission.review_form.feedback }}
                 {{ submission.review_form.feedback.errors }}
               </div>
               <div class="review-actions">
                 <button class="primary button">Beoordeling bewaren</button>
               </div>
             </form>
+          {% elif submission.status == 'todo' and submission.has_review %}
+            <p class="muted">De student werkt deze opdracht bij. Je kunt opnieuw beoordelen zodra ze weer is ingediend.</p>
           {% endif %}
           </article>
       {% endfor %}
     </section>
     <section class="editor-section">
-      <h2>Ingevuld patiëntendossier</h2>
+      <div class="section-heading">
+        <h2>Ingevuld patiëntendossier</h2>
+        {% if module_groups %}
+          <button type="button" class="outline button" data-toggle-modules>Alles openklappen</button>
+        {% endif %}
+      </div>
       {% for group in module_groups %}
       <h3 class="module-group-title">{{ group.title }}</h3>
-      {% for module in group.registrations %}
-      <details class="response-detail">
-        <summary>Registratie van {{ module.display_name }}</summary>
-        {% for field in module.display_values %}
-          <div class="response-value"><strong>{{ field.label }}</strong>
-            {% if field.matrix_payload %}
-              {% include 'dossier/_matrix.html' with locked=True %}
-            {% elif field.type == 'matrix' %}
-              <div class="matrix-wrap"><table><thead><tr><th></th>{% for column in field.columns %}<th>{{ column }}</th>{% endfor %}</tr></thead><tbody>{% for row in field.prepared_rows %}<tr><th>{{ row.label }}</th>{% for cell in row.cells %}<td>{{ cell.value }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
-            {% elif field.type == 'observation' %}{{ field.value|render_observations }}
-            {% elif field.render_as_html %}<div class="rich-response">{{ field.rendered_value }}</div>
-            {% else %}<div class="plain-response">{{ field.value|format_field_value:field.type|default:"–" }}</div>{% endif %}
+      {% for registration in group.registrations %}
+      <details class="response-detail" id="registratie-{{ registration.id }}" {% if registration.feedback_form.is_bound %}open{% endif %}>
+        <summary>
+          Registratie van {{ registration.display_name }}
+          <span class="badge {% if registration.status == 'published' %}badge-published{% else %}badge-concept{% endif %}">{{ registration.get_status_display }}</span>
+          {% if registration.revision_requested %}<span class="state status-resubmit">Aanpassing gevraagd</span>{% elif registration.feedback %}<span class="feedback-badge">Feedback</span>{% endif %}
+        </summary>
+        <div class="response-body">
+          <div class="response-values">
+            {% if student_case.is_group %}
+              {% include 'dossier/_contributors.html' with contributors=registration.contributors item=registration %}
+            {% endif %}
+            {% for field in registration.display_values %}
+              <div class="response-value"><strong>{{ field.label }}</strong>
+                {% if field.matrix_payload %}
+                  {% include 'dossier/_matrix.html' with locked=True %}
+                {% elif field.type == 'matrix' %}
+                  <div class="matrix-wrap"><table><thead><tr><th></th>{% for column in field.columns %}<th>{{ column }}</th>{% endfor %}</tr></thead><tbody>{% for row in field.prepared_rows %}<tr><th>{{ row.label }}</th>{% for cell in row.cells %}<td>{{ cell.value }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+                {% elif field.type == 'observation' %}{{ field.value|render_observations }}
+                {% elif field.render_as_html %}<div class="rich-response">{{ field.rendered_value }}</div>
+                {% else %}<div class="plain-response">{{ field.value|format_field_value:field.type|default:"–" }}</div>{% endif %}
+              </div>
+            {% empty %}
+            <p>Deze registratie is nog leeg.</p>
+            {% endfor %}
           </div>
-        {% empty %}
-        <p>Deze registratie is nog leeg.</p>
-        {% endfor %}
+          <form method="post" class="review-form module-feedback-form" action="{% url 'dossier:teacher_module_feedback' student_case.id registration.id %}">
+            {% csrf_token %}
+            <div class="review-field">
+              {{ registration.feedback_form.feedback.label_tag }}
+              {{ registration.feedback_form.feedback }}
+              {{ registration.feedback_form.feedback.errors }}
+            </div>
+            <label class="checkbox-inline" for="{{ registration.feedback_form.revision_requested.id_for_label }}">
+              {{ registration.feedback_form.revision_requested }}
+              {{ registration.feedback_form.revision_requested.label }}
+            </label>
+            {% if registration.feedback_at %}
+              <small class="muted">Laatst bewaard {{ registration.feedback_at|date:"d-m-Y H:i" }}{% if registration.feedback_by %} · {{ registration.feedback_by|user_display_label }}{% endif %}</small>
+            {% endif %}
+            <div class="review-actions">
+              <button class="outline button">Feedback bewaren</button>
+            </div>
+          </form>
+        </div>
       </details>
       {% endfor %}
+      {% empty %}
+      <p class="muted">Dit dossier bevat nog geen registraties.</p>
       {% endfor %}
+    </section>
+    <section class="editor-section final-feedback" id="algemene-feedback">
+      <h2>Algemene feedback</h2>
+      <p class="muted">Eindoordeel over de volledige studentenversie. De student ziet dit bij de inleiding van de casus.</p>
+      <form method="post" class="review-form" action="{% url 'dossier:teacher_final_feedback' student_case.id %}">
+        {% csrf_token %}
+        <div class="review-field">
+          {{ final_feedback_form.final_feedback.label_tag }}
+          {{ final_feedback_form.final_feedback }}
+          {{ final_feedback_form.final_feedback.errors }}
+        </div>
+        {% if student_case.final_feedback_at %}
+          <small class="muted">Laatst bewaard {{ student_case.final_feedback_at|date:"d-m-Y H:i" }}{% if student_case.final_feedback_by %} · {{ student_case.final_feedback_by|user_display_label }}{% endif %}</small>
+        {% endif %}
+        <div class="review-actions">
+          <button class="primary button">Algemene feedback bewaren</button>
+        </div>
+      </form>
     </section>
   </div>
 </main>

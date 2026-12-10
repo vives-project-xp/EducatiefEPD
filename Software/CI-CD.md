@@ -26,6 +26,21 @@ Bij een push op `main` doet `release.yml` het volgende:
    `ghcr.io/vives-project-xp/educatiefepd:main`. Een achterhaalde commit of lager
    runnummer mag een nieuwere release niet overschrijven.
 
+### Releasenummer en offset
+
+Het releasenummer in het imagelabel `io.educatiefepd.run-number`, de imagetag en
+de promotie is `GITHUB_RUN_NUMBER + RELEASE_NUMBER_OFFSET` (bovenaan
+`release.yml`, nu `1000`). GitHub telt runnummers **per workflowbestand**. Toen
+`tests.yml` op 19 november 2026 werd vervangen door `release.yml`, begon de
+teller opnieuw bij 1, terwijl `:main` nog op run 26 van `tests.yml` stond.
+`promote.py` sloeg daardoor iedere nieuwe release over ("a newer main release
+is already published", groene run), en de VM bleef op die oude release staan.
+
+Vervang of hernoem je `release.yml` ooit, verhoog dan `RELEASE_NUMBER_OFFSET`
+zodat het eerste nieuwe nummer hoger is dan het nummer op `:main`. Controleer
+het huidige nummer op de VM met `python3 ~/epd-deploy/poll.py --check`. Verlaag
+de offset nooit.
+
 De VM controleert ongeveer iedere minuut het kanaal en deployt alleen een nieuwe
 geldige release. Een ongewijzigde gezonde release doet niets. Mislukte tests
 publiceren geen nieuwe release naar het kanaal. Snelle pushes kunnen worden

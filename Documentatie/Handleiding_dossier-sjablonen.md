@@ -7,8 +7,13 @@ gebruiken in verschillende patiëntcasussen.
 Een dossiersjabloon bestaat uit:
 
 - een naam, beschrijving en eventueel een opleiding;
-- bestaande onderdelen uit de bibliotheek; en/of
+- bestaande onderdelen uit de bibliotheek, in een zelf gekozen volgorde;
+  en/of
 - nieuwe modules met eigen invulvelden.
+
+Een dossieronderdeel (bibliotheekonderdeel) bevat op zijn beurt **functies**:
+herbruikbare formulieren of formulierengroepen. Hoe je functies maakt en aan
+een onderdeel koppelt, staat in de [Handleiding functies](Handleiding_functies.md).
 
 ## Vooraf controleren
 
@@ -16,12 +21,34 @@ Controleer voordat je een dossiersjabloon maakt:
 
 - Je bent aangemeld in het Educatief EPD als docent.
 - De gewenste opleiding bestaat al.
-- Je weet welke dossieronderdelen nodig zijn.
+- Je weet welke dossieronderdelen nodig zijn en in welke volgorde.
 - Bestaande onderdelen die je wilt hergebruiken staan al in de bibliotheek.
+- De functies die in die onderdelen thuishoren zijn gekoppeld.
 
-Docenten beheren de bibliotheekonderdelen en dossiersjablonen die voor hun
-opleiding beschikbaar zijn. Een EPD-beheerder kan alle opleidingen en
-onderdelen beheren.
+Docenten zien de dossiersjablonen van de opleidingen waarvoor zij een lesgroep
+beheren of waaraan hun profiel gekoppeld is, sjablonen voor alle opleidingen
+en sjablonen die zij zelf hebben gemaakt. Een EPD-beheerder kan alle
+opleidingen en sjablonen beheren.
+
+## De Bibliotheek in het kort
+
+Open de Bibliotheek via **Docentdashboard** → **Bibliotheek**. De pagina heeft
+drie delen:
+
+1. **Dossiersjablonen**: de samengestelde dossiers. Zoek met
+   **Zoek dossiersjabloon**, filter op opleiding en klik op
+   **Dossiers filteren**. Klik op een sjabloonkaart om de opbouw open te
+   klappen: per onderdeel zie je het type, de naam en de gekoppelde functies
+   met hun formulieren.
+2. **Beschikbare onderdelen beheren** (Modulebeheer): alle actieve
+   bibliotheekonderdelen, met categorie, versie, opleiding en thema. Hier kun
+   je onderdelen zoeken, filteren, bewerken, verwijderen of met
+   **Onderdeel toevoegen** een los onderdeel maken.
+3. **Functies beheren**: het beheer van de functies zelf; zie de
+   [Handleiding functies](Handleiding_functies.md).
+
+De delen **Beschikbare onderdelen beheren** en **Functies beheren** zijn
+standaard ingeklapt. Klik op de titel om ze te openen.
 
 ## Overzicht van de workflow
 
@@ -30,12 +57,13 @@ De volledige workflow is:
 1. Open de bibliotheek.
 2. Maak een dossiersjabloon aan.
 3. Vul de dossiergegevens in.
-4. Voeg bestaande bibliotheekonderdelen toe.
+4. Kies bestaande bibliotheekonderdelen in de gewenste volgorde.
 5. Voeg eventueel nieuwe modules toe.
-6. Configureer de invulvelden.
+6. Configureer de invulvelden van nieuwe modules.
 7. Bewaar en controleer het sjabloon.
-8. Bewerk of kopieer het sjabloon wanneer dat nodig is.
-9. Voeg het sjabloon toe aan een patiëntcasus.
+8. Koppel functies aan de onderdelen waar dat nog nodig is.
+9. Bewerk of kopieer het sjabloon wanneer dat nodig is.
+10. Voeg het sjabloon toe aan een patiëntcasus.
 
 ## Stappenplan: een nieuw dossiersjabloon maken
 
@@ -45,9 +73,10 @@ De volledige workflow is:
 2. Klik op **Bibliotheek**.
 3. Zoek in de sectie **Dossiersjablonen** of er al een geschikt sjabloon
    bestaat.
-4. Klik op **Dossier maken**.
+4. Klik rechtsboven op **Dossier maken**.
 
-De pagina **Nieuw dossiersjabloon** wordt geopend.
+De pagina **Nieuw dossiersjabloon** wordt geopend. Met **← Dashboard** of
+**← Bibliotheek** ga je terug zonder te bewaren.
 
 ### 2. Vul de dossiergegevens in
 
@@ -56,29 +85,41 @@ Vul onder **Dossiergegevens** de volgende velden in:
 1. **Naam van het dossier**  
    Kies een duidelijke naam, bijvoorbeeld `Prenatale zorg - basisdossier`.
 2. **Opleiding**  
-   Kies de opleiding waarvoor dit sjabloon bedoeld is.
+   Kies de opleiding waarvoor dit sjabloon bedoeld is. Je kunt kiezen uit de
+   opleidingen waarvoor je een lesgroep beheert of waaraan je profiel
+   gekoppeld is.
 3. **Beschrijving**  
    Leg kort uit waarvoor het sjabloon wordt gebruikt en voor welke doelgroep
-   het bedoeld is.
+   het bedoeld is. Dit is een opmaakveld: je kunt onder andere vet, lijsten en
+   koppelingen gebruiken.
 
 Gebruik bij voorkeur een vaste naamgeving, zodat collega's het sjabloon
 gemakkelijk kunnen terugvinden.
 
-### 3. Voeg bestaande bibliotheekonderdelen toe
+### 3. Kies bestaande bibliotheekonderdelen in de juiste volgorde
 
 Gebruik bestaande onderdelen wanneer een module al eerder is aangemaakt.
 
-1. Open **Beschikbare onderdelen kiezen**.
-2. Selecteer één of meer onderdelen.
-3. Controleer of alle geselecteerde onderdelen in het dossier thuishoren.
-4. Houd rekening met de volgorde waarin de onderdelen worden toegevoegd.
+1. Klik onder **Modules** → **Bestaande bibliotheekonderdelen** op
+   **Beschikbare onderdelen kiezen**. De lijst met actieve onderdelen klapt
+   open.
+2. Vink de onderdelen aan **in de volgorde waarin ze in het dossier moeten
+   staan**. Naast ieder aangevinkt onderdeel verschijnt een volgnummer
+   (`1.`, `2.`, `3.`, ...).
+3. Controleer de nummers. Wil je een onderdeel naar achteren verplaatsen,
+   vink het dan uit en opnieuw aan: het krijgt dan het laatste nummer en de
+   andere onderdelen schuiven op.
 
-De geselecteerde onderdelen worden in die volgorde opgenomen in het
-dossiersjabloon. In de bibliotheek worden per onderdeel onder andere de
-categorie, versie en opleiding getoond.
+De volgnummers bepalen de volgorde in het dossiersjabloon en later in de
+casus. Er is geen sleepfunctie; de volgorde wordt alleen bepaald door de
+volgorde van aanvinken.
 
-Er kan geen onderdeel met dezelfde naam dubbel in één nieuw dossiersjabloon
-worden opgenomen.
+> **Tip:** wil je de volgorde volledig opnieuw opbouwen, vink dan eerst alle
+> onderdelen uit en vink ze daarna één voor één in de juiste volgorde aan.
+
+In de keuzelijst zie je alleen de naam van ieder onderdeel. Categorie, versie,
+opleiding en thema zie je in de Bibliotheek onder
+**Beschikbare onderdelen beheren**.
 
 ### 4. Voeg een nieuwe module toe
 
@@ -88,25 +129,34 @@ dossiersjabloon:
 1. Ga naar **Nieuwe, volledig ingerichte modules**.
 2. Klik op **Module toevoegen**.
 3. Vul de modulegegevens in:
-   - **Naam module**: een korte, herkenbare naam;
-   - **Type module**: kies bijvoorbeeld *Dossiermodule*, *Vragenlijst* of
-     *Matrix*;
-   - **Beschrijving**: leg het doel van de module uit;
+   - **Naam module**: een korte, herkenbare naam (maximaal 180 tekens);
+   - **Type module**: kies *Dossiermodule*, *Vragenlijst* of *Matrix*;
+   - **Beschrijving**: leg het doel van de module uit (opmaakveld);
    - **Thema**: geef eventueel het inhoudelijke thema op;
    - **Instructies**: beschrijf wat de student of docent met de module moet
-     doen.
+     doen (opmaakveld).
 4. Voeg met **Veld toevoegen** de invulvelden voor de module toe.
 5. Herhaal dit voor iedere nieuwe module.
 
 Een nieuwe module kan met **Module verwijderen** weer uit het formulier worden
 gehaald voordat je het sjabloon bewaart.
 
-> **Let op:** een nieuwe module die je hier aanmaakt wordt als
+Houd rekening met:
+
+- Nieuwe modules komen in het sjabloon **na** de geselecteerde bestaande
+  onderdelen, in de volgorde waarin je ze toevoegt.
+- Iedere nieuwe module moet een unieke naam hebben. De naam mag ook niet
+  gelijk zijn aan een bestaand onderdeel dat je in stap 3 hebt aangevinkt.
+- Een nieuwe module krijgt de opleiding van het dossiersjabloon.
+
+> **Let op:** een nieuwe module die je hier aanmaakt, wordt als
 > bibliotheekonderdeel opgeslagen en direct aan dit dossiersjabloon gekoppeld.
+> Ze verschijnt daarna ook onder **Beschikbare onderdelen beheren**, zodat je
+> haar in andere sjablonen kunt hergebruiken.
 
 ### 5. Voeg invulvelden toe
 
-Klik binnen een module op **Veld toevoegen**. Vul per veld in:
+Klik binnen een nieuwe module op **Veld toevoegen**. Vul per veld in:
 
 1. **Veldnaam**  
    Geef het veld een duidelijke vraag of omschrijving.
@@ -126,7 +176,14 @@ Beschikbare veldtypen zijn:
 - **Datum en tijd** voor een datum met tijdstip;
 - **Keuzelijst** wanneer de gebruiker één optie uit een vaste lijst kiest;
 - **Observaties** voor observaties;
-- **Matrix** voor antwoorden in rijen en kolommen.
+- **Matrix** voor antwoorden in rijen en kolommen;
+- **Opgemaakte tekst** voor een antwoord met tekstopmaak.
+
+> **Belangrijk:** invulvelden die je hier toevoegt, worden bij het bewaren
+> vastgelegd in het nieuwe onderdeel. Op de onderdeelpagina in de Bibliotheek
+> kun je deze velden achteraf niet meer bekijken of wijzigen. Wil je een
+> onderdeel later uitbreiden of aanpassen, gebruik dan **functies**; zie
+> [Een bibliotheekonderdeel beheren](#een-bibliotheekonderdeel-beheren).
 
 ### 6. Configureer speciale velden
 
@@ -172,12 +229,17 @@ Behaald
 Velden kunnen met **Veld verwijderen** worden verwijderd voordat het
 dossiersjabloon wordt opgeslagen.
 
+Voor uitgebreidere matrices met instelbare cellen gebruik je beter een functie
+met het veldtype **Matrix** en de matrixontwerper; zie de
+[Handleiding functies](Handleiding_functies.md#matrix-ontwerpen).
+
 ### 7. Controleer de volgorde
 
 Controleer vóór het bewaren:
 
-- staan de dossieronderdelen in de juiste volgorde;
-- heeft iedere module een duidelijke naam;
+- hebben de bestaande onderdelen de juiste volgnummers;
+- staan de nieuwe modules in de juiste volgorde na de bestaande onderdelen;
+- heeft iedere module een duidelijke, unieke naam;
 - heeft ieder veld een duidelijke veldnaam;
 - zijn verplichte velden alleen gebruikt waar dat nodig is;
 - zijn keuzelijsten voorzien van opties;
@@ -187,13 +249,25 @@ Controleer vóór het bewaren:
 ### 8. Bewaar het dossiersjabloon
 
 1. Klik onderaan op **Dossier en modules aanmaken**.
-2. Wacht tot het bericht **Dossiersjabloon bewaard** verschijnt.
-3. Controleer in de bibliotheek of het nieuwe sjabloon zichtbaar is.
-4. Open het sjabloon en controleer de lijst met modules.
+2. Wacht tot het bericht **Dossiersjabloon bewaard.** verschijnt. Je komt
+   terug in de Bibliotheek.
+3. Controleer of het nieuwe sjabloon zichtbaar is onder **Dossiersjablonen**.
+   De kaart toont de opleiding en het aantal modules.
+4. Klik op de kaart en controleer de opbouw: volgorde, onderdelen en
+   gekoppelde functies.
 
-Als verplichte gegevens ontbreken of een speciale configuratie niet compleet
-is, toont het EPD een foutmelding. Vul de ontbrekende gegevens aan en bewaar
-opnieuw.
+Als verplichte gegevens ontbreken, een modulenaam dubbel voorkomt of een
+speciale configuratie niet compleet is, toont het EPD een foutmelding. Vul de
+ontbrekende gegevens aan en bewaar opnieuw. Krijg je de melding
+**Selecteer de bestaande modules opnieuw in de gewenste volgorde.**, vink de
+bestaande onderdelen dan uit en opnieuw aan in de juiste volgorde.
+
+### 9. Koppel functies aan de onderdelen
+
+Een nieuw onderdeel heeft nog geen functies. Open het onderdeel via de
+sjabloonkaart (klik op **›** naast het onderdeel) en koppel de gewenste
+functies met **Functie toevoegen**. Zie
+[Een functie koppelen aan een bibliotheekonderdeel](Handleiding_functies.md#een-functie-koppelen-aan-een-bibliotheekonderdeel).
 
 ## Een bestaand dossiersjabloon bewerken
 
@@ -201,32 +275,73 @@ opnieuw.
 2. Zoek het gewenste dossiersjabloon.
 3. Klik op **Bewerk**.
 4. Pas de naam, beschrijving of opleiding aan.
-5. Selecteer de juiste bestaande bibliotheekonderdelen.
-6. Voeg nieuwe modules of velden toe wanneer dat nodig is.
-7. Controleer de volgorde en de configuratie.
-8. Klik op **Modules toevoegen en bewaren**.
+5. Controleer onder **Beschikbare onderdelen kiezen** de aangevinkte
+   onderdelen. De huidige onderdelen staan al aangevinkt, met hun huidige
+   volgnummer.
+6. Vink onderdelen aan of uit, of pas de volgorde aan door onderdelen uit en
+   opnieuw aan te vinken.
+7. Voeg nieuwe modules en velden toe wanneer dat nodig is.
+8. Controleer de volgorde en de configuratie.
+9. Klik op **Modules toevoegen en bewaren**.
 
-Bij het bewerken worden de bestaande koppelingen met bibliotheekonderdelen
-opnieuw opgebouwd op basis van de geselecteerde onderdelen. Controleer daarom
-altijd of alle onderdelen opnieuw geselecteerd zijn voordat je bewaart.
+Een onderdeel dat je uitvinkt, wordt bij het bewaren uit het sjabloon
+gehaald. Het onderdeel zelf blijft in de Bibliotheek bestaan.
 
-## Een bibliotheekonderdeel binnen een sjabloon beheren
+### Wat er gebeurt met casussen die dit sjabloon al gebruiken
 
-Klik in de kaart van een dossiersjabloon op een module. Je opent dan het
-onderliggende bibliotheekonderdeel.
+Wijzigingen aan een dossiersjabloon werken door in casussen waaraan dit
+sjabloon eerder is toegevoegd:
 
-Daar kun je:
+- **Onderdeel toegevoegd aan het sjabloon**: het onderdeel wordt bij het
+  bewaren automatisch als kopie aan die casussen toegevoegd.
+- **Onderdeel uit het sjabloon gehaald**: in de casus verschijnt de melding
+  **Bibliotheek gewijzigd** met het onderdeel als *Verwijderd uit de
+  bibliotheek*.
+- **Volgorde gewijzigd**: in de casus verschijnt de melding
+  **Bibliotheek gewijzigd**, zodat de docent de nieuwe volgorde kan overnemen
+  of de huidige volgorde kan behouden.
 
-- de instellingen van het onderdeel bewerken met **Bewerk**;
-- een nieuw veld toevoegen met **Veld toevoegen**;
-- een bestaand veld bewerken;
-- een veld verwijderen;
-- het onderdeel uit de bibliotheek verwijderen.
+Hoe je met die melding omgaat, staat in
+[Wijzigingen in dossieronderdelen verwerken](#wijzigingen-in-dossieronderdelen-verwerken).
 
-Bij het wijzigen van een bibliotheekonderdeel ontstaat een nieuwe versie.
-Wijzigingen gelden voor nieuwe casuskopieën. Casussen die al eerder met een
-kopie van het onderdeel zijn ingericht en bestaande studentdossiers blijven
-behouden.
+## Een bibliotheekonderdeel beheren
+
+Je opent een bibliotheekonderdeel op twee manieren:
+
+- klik in een opengeklapte sjabloonkaart op **›** naast het onderdeel; of
+- klik onder **Beschikbare onderdelen beheren** op **Bewerk** bij het
+  onderdeel.
+
+De onderdeelpagina heeft drie delen:
+
+1. **Functies**: de lijst met gekoppelde functies.
+   - Klik op **Functie toevoegen** om een of meer bestaande functies te
+     koppelen.
+   - Klik op **Bewerk** naast een functie om die functie te openen
+     (niet bij standaardfuncties).
+   - Klik op **Verwijderen** om een functie alleen uit dit onderdeel los te
+     maken.
+   - **Ga naar Functie beheer** opent **Functies beheren** in de Bibliotheek.
+2. **Instellingen**: naam, beschrijving, categorie, opleiding, thema en
+   instructies. Klik op **Nieuwe versie bewaren** om wijzigingen op te slaan.
+3. **Verwijderen uit bibliotheek**: haalt het onderdeel uit de lijst met
+   actieve onderdelen.
+
+Iedere wijziging aan de instellingen of aan de gekoppelde functies maakt een
+nieuwe versie van het onderdeel. Wijzigingen gelden voor nieuwe casuskopieën.
+Bestaande casussen krijgen de melding **Bibliotheek gewijzigd** en blijven
+ongewijzigd tot de docent daar **Nieuwe versie gebruiken** kiest.
+
+Een vergrendelde functie van een collega kan een docent niet koppelen of
+loskoppelen; zie
+[Vergrendel een functie voor samenwerking](Handleiding_functies.md#6-vergrendel-een-functie-voor-samenwerking).
+
+> **Let op:** een onderdeel kan in meerdere dossiersjablonen voorkomen. Een
+> wijziging aan het onderdeel geldt voor al die sjablonen.
+
+Een los onderdeel zonder sjabloon maak je met **Onderdeel toevoegen** onder
+**Beschikbare onderdelen beheren**. Na het bewaren kom je op de onderdeelpagina
+en kun je functies koppelen.
 
 ## Een dossiersjabloon kopiëren
 
@@ -241,8 +356,14 @@ gebruiken.
 6. Pas de naam, beschrijving, opleiding en modules aan.
 7. Klik op **Modules toevoegen en bewaren**.
 
-De kopie blijft een afzonderlijk dossiersjabloon. Het oorspronkelijke sjabloon
-wordt niet gewijzigd.
+De kopie is een afzonderlijk dossiersjabloon met dezelfde onderdelen in
+dezelfde volgorde. Het oorspronkelijke sjabloon wordt niet gewijzigd.
+
+> **Let op:** de kopie verwijst naar **dezelfde** bibliotheekonderdelen als
+> het origineel; de onderdelen zelf worden niet gekopieerd. Pas je de
+> instellingen of functies van een onderdeel aan, dan geldt dat voor beide
+> sjablonen. Wil je een afwijkend onderdeel, maak dan een nieuwe module of
+> een nieuw onderdeel en selecteer dat in de kopie.
 
 ## Een dossiersjabloon verwijderen
 
@@ -253,9 +374,14 @@ Verwijder een sjabloon alleen wanneer het niet meer beschikbaar hoeft te zijn:
 3. Klik op **Verwijderen**.
 4. Bevestig de waarschuwing.
 
-Het dossiersjabloon wordt uit de actieve bibliotheek verwijderd. Bestaande
-casuskopieën blijven behouden. Een studentdossier dat al met zo'n casuskopie
-is gestart, raakt daardoor niet kwijt.
+Het dossiersjabloon wordt uit de actieve bibliotheek verwijderd. De
+onderdelen in het sjabloon blijven in de Bibliotheek bestaan.
+
+Casussen waaraan het sjabloon eerder is toegevoegd, houden eerst hun
+modules. Op de casuspagina verschijnt wel de melding **Bibliotheek gewijzigd**,
+met de modules uit dit sjabloon als *Verwijderd uit de bibliotheek*. Kies daar
+**Vorige versie behouden** om de modules in de casus te laten staan. Kies je
+**Nieuwe versie gebruiken**, dan wordt de module uit de casus verwijderd.
 
 ## Een dossiersjabloon gebruiken in een patiëntcasus
 
@@ -264,16 +390,27 @@ Een sjabloon wordt pas gebruikt wanneer je het aan een casus toevoegt.
 1. Open het **Docentdashboard**.
 2. Open de gewenste patiëntcasus.
 3. Ga naar **Dossier uit bibliotheek toevoegen**.
-4. Kies het gewenste dossiersjabloon.
-5. Controleer hoeveel modules worden toegevoegd.
-6. Klik op **Dossier toevoegen**.
-7. Controleer in de casus of de modules onder **Basisdossier** of de
-   dossierstructuur zichtbaar zijn.
+4. Kies het gewenste dossiersjabloon. Achter de naam staat hoeveel modules
+   het bevat.
+5. Klik op **Dossier toevoegen**.
+6. Lees de melding **Dossiersjabloon '...' toegepast: ... modules
+   gecontroleerd en waar nodig toegevoegd.**
+7. Controleer onder **Basisdossier** of de modules in de juiste volgorde
+   zichtbaar zijn.
 
-Het EPD voegt de modules als kopieën aan de casus toe. Latere wijzigingen aan
-het bibliotheeksjabloon veranderen deze casus niet automatisch. Pas daarom
-eerst het sjabloon aan en voeg daarna een nieuwe kopie toe als een casus de
-nieuwe versie nodig heeft.
+In de keuzelijst staan alleen actieve sjablonen voor de opleiding van de casus
+of voor alle opleidingen, met minstens één actief onderdeel. Staat er geen
+geschikt sjabloon, dan toont de casus
+**Er is nog geen dossiersjabloon voor deze opleiding.**
+
+Het EPD voegt de modules als kopieën aan de casus toe, samen met een
+momentopname van hun functies. Een module die al in de casus staat, wordt niet
+dubbel toegevoegd. Latere wijzigingen in de Bibliotheek veranderen de casus
+niet automatisch: ze verschijnen als melding **Bibliotheek gewijzigd**.
+
+Via **Basisdossier** open je een module om als docent functies voor te
+invullen; zie
+[Docent of EPD-beheerder: het Basisdossier invullen](Handleiding_functies.md#docent-of-epd-beheerder-het-basisdossier-invullen).
 
 ## Los bibliotheekonderdeel toevoegen aan een casus
 
@@ -281,12 +418,48 @@ Je kunt naast een volledig dossiersjabloon ook één onderdeel toevoegen:
 
 1. Open de patiëntcasus.
 2. Ga naar **Los onderdeel uit bibliotheek**.
-3. Kies het gewenste onderdeel.
+3. Kies het gewenste onderdeel. Achter de naam staat de versie.
 4. Klik op **Als kopie toevoegen**.
-5. Controleer of het onderdeel in de casus is toegevoegd.
+5. Controleer of het onderdeel onder **Basisdossier** is toegevoegd.
+
+De keuzelijst toont alleen actieve onderdelen voor de opleiding van de casus
+of voor alle opleidingen, en geen onderdelen die al in de casus staan. Een los
+toegevoegd onderdeel komt achteraan in het Basisdossier.
 
 Gebruik deze optie als slechts één extra module nodig is en een volledig
 dossiersjabloon niet nodig is.
+
+## Wijzigingen in dossieronderdelen verwerken
+
+Wanneer een onderdeel of dossiersjabloon in de Bibliotheek verandert, toont
+de casuspagina een venster **Bibliotheek gewijzigd** met de titel
+**Wijzigingen in dossieronderdelen**. Per module zie je wat er veranderd is:
+
+- **Aangepast in de bibliotheek**: nieuwe versie van het onderdeel, of een
+  gewijzigde volgorde in het dossiersjabloon. Toegevoegde of verwijderde
+  functies worden apart vermeld.
+- **Verwijderd uit de bibliotheek**: het onderdeel of het dossiersjabloon is
+  verwijderd, of het onderdeel is uit het sjabloon gehaald.
+- **Voorinvulling aangepast**: de voorinvulling in het Basisdossier is
+  gewijzigd.
+
+Kies per module:
+
+- **Vorige versie behouden**: de casus blijft zoals ze is. Bij een volgende
+  nieuwe versie in de Bibliotheek verschijnt de melding opnieuw.
+- **Nieuwe versie gebruiken**: de wijziging wordt op de casus toegepast. Bij
+  een verwijdering wordt de module uit de casus gehaald; bij een gewijzigde
+  volgorde krijgt de casus de volgorde van het sjabloon.
+
+Bij een **gepubliceerde** casus geldt de keuze voor de casus én de
+studentversies. **Nieuwe versie gebruiken** probeert dan ook de nog
+bewerkbare studentversies bij te werken. Ingediende of vergrendelde dossiers
+worden niet aangepast. Bij het verwijderen van een module uit een
+gepubliceerde casus worden de bestaande studentantwoorden losgekoppeld van
+die module.
+
+Zie ook
+[Bibliotheekversies en bestaande casussen](Handleiding_functies.md#bibliotheekversies-en-bestaande-casussen).
 
 ## Eindcontrole
 
@@ -295,11 +468,15 @@ Gebruik deze checklist voordat je het sjabloon beschikbaar stelt:
 - [ ] Het sjabloon heeft een duidelijke naam.
 - [ ] De beschrijving legt het doel van het sjabloon uit.
 - [ ] De juiste opleiding is geselecteerd.
-- [ ] Alle benodigde modules zijn toegevoegd.
-- [ ] De modules staan in de juiste volgorde.
+- [ ] Alle benodigde onderdelen zijn toegevoegd.
+- [ ] De onderdelen staan in de juiste volgorde (controleer de volgnummers en
+      de opengeklapte sjabloonkaart).
+- [ ] Iedere module heeft de nodige functies of invulvelden.
 - [ ] Alle invulvelden hebben een duidelijke naam.
 - [ ] Verplichte velden zijn gecontroleerd.
 - [ ] Keuzelijsten bevatten opties.
 - [ ] Matrixvelden bevatten rijen en kolommen.
 - [ ] Het sjabloon is opgeslagen en zichtbaar in de Bibliotheek.
 - [ ] Het sjabloon is getest door het aan een oefencasus toe te voegen.
+- [ ] Na een wijziging aan het sjabloon is de melding
+      **Bibliotheek gewijzigd** in bestaande casussen verwerkt.
