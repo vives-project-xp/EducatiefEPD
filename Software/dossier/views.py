@@ -1954,6 +1954,8 @@ def teacher_case(request, case_id):
         "available_dossiers": dossiers,
         "module_changes": module_changes,
         "case_modules": case_modules,
+        "case_dossiers": case_dossier_groups(case_modules),
+        "student_versions_exist": bool(student_versions),
         "assignment_form": AssignmentForm(prefix="assignment"),
         "live_version_count": sum(1 for item in student_versions if not item.locked),
         "locked_version_count": sum(1 for item in student_versions if item.locked),
@@ -2283,6 +2285,90 @@ def teacher_case_add_dossier(request, case_id):
         request,
         f"Dossiersjabloon '{dossier.title}' toegepast: {len(modules)} modules gecontroleerd "
         "en waar nodig toegevoegd.",
+    )
+    announce_case_changes(request, case)
+    return redirect("dossier:teacher_case", case_id=case.id)
+
+
+def _remove_case_module(request, module, **details):
+    """Haal een module uit de casus. Registraties van studenten blijven bewaard
+    als alleen-lezen onderdeel, met een kopie van de functieformulieren.
+    Geeft het aantal bewaarde registraties terug."""
+    registration_count = module.responses.count()
+    audit(request, "module.deleted", module, title=module.title, **details)
+    detach_module_responses(module)
+    module.delete()
+    return registration_count
+
+
+def _kept_registrations_message(count):
+    if not count:
+        return ""
+    if count == 1:
+        return " 1 registratie van een student blijft bewaard (alleen-lezen)."
+    return f" {count} registraties van studenten blijven bewaard (alleen-lezen)."
+
+
+def module_source_dossier_id(module):
+    value = (module.configuration or {}).get("source_library_dossier_id")
+    return str(value) if value not in (None, "") else None
+
+
+def case_dossier_groups(modules):
+    """Dossiersjablonen waaruit modules van deze casus komen, om ze in één keer
+    te kunnen verwijderen."""
+    counts = {}
+    for module in modules:
+        dossier_id = module_source_dossier_id(module)
+        if dossier_id is not None and dossier_id.isdecimal():
+            counts[dossier_id] = counts.get(dossier_id, 0) + 1
+    titles = dict(
+        LibraryDossier.objects.filter(pk__in=[int(key) for key in counts])
+        .values_list("pk", "title")
+    )
+    return [
+        {"id": int(dossier_id), "title": titles.get(int(dossier_id), "Verwijderd dossiersjabloon"), "module_count": count}
+        for dossier_id, count in counts.items()
+    ]
+
+
+@login_required
+@require_POST
+@transaction.atomic
+def teacher_case_module_delete(request, case_id, module_id):
+    require_teacher(request.user)
+    case = editable_case(request.user, case_id)
+    module = get_object_or_404(case.modules.select_for_update(), id=module_id)
+    title = module.title
+    kept = _remove_case_module(request, module, source="teacher_case")
+    messages.success(request, f"Module '{title}' uit de casus verwijderd.{_kept_registrations_message(kept)}")
+    announce_case_changes(request, case)
+    return redirect("dossier:teacher_case", case_id=case.id)
+
+
+@login_required
+@require_POST
+@transaction.atomic
+def teacher_case_dossier_delete(request, case_id, dossier_id):
+    require_teacher(request.user)
+    case = editable_case(request.user, case_id)
+    modules = [
+        module for module in case.modules.select_for_update().order_by("position", "id")
+        if module_source_dossier_id(module) == str(dossier_id)
+    ]
+    if not modules:
+        raise Http404
+    dossier = LibraryDossier.objects.filter(pk=dossier_id).first()
+    title = dossier.title if dossier else "Dossiersjabloon"
+    kept = sum(
+        _remove_case_module(request, module, source="teacher_case", dossier_id=dossier_id)
+        for module in modules
+    )
+    audit(request, "case.dossier_removed", case, dossier_id=dossier_id, module_count=len(modules))
+    count = "1 module" if len(modules) == 1 else f"{len(modules)} modules"
+    messages.success(
+        request,
+        f"Dossiersjabloon '{title}' uit de casus verwijderd ({count}).{_kept_registrations_message(kept)}",
     )
     announce_case_changes(request, case)
     return redirect("dossier:teacher_case", case_id=case.id)
