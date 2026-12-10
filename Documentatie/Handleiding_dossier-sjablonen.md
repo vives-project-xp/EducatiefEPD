@@ -9,7 +9,7 @@ Een dossiersjabloon bestaat uit:
 - een naam, beschrijving en eventueel een opleiding;
 - bestaande onderdelen uit de bibliotheek, in een zelf gekozen volgorde;
   en/of
-- nieuwe modules met eigen invulvelden.
+- nieuwe modules met hun eigen functies.
 
 Een dossieronderdeel (bibliotheekonderdeel) bevat op zijn beurt **functies**:
 herbruikbare formulieren of formulierengroepen. Hoe je functies maakt en aan
@@ -59,7 +59,7 @@ De volledige workflow is:
 3. Vul de dossiergegevens in.
 4. Kies bestaande bibliotheekonderdelen in de gewenste volgorde.
 5. Voeg eventueel nieuwe modules toe.
-6. Configureer de invulvelden van nieuwe modules.
+6. Koppel functies aan de nieuwe modules.
 7. Bewaar en controleer het sjabloon.
 8. Koppel functies aan de onderdelen waar dat nog nodig is.
 9. Bewerk of kopieer het sjabloon wanneer dat nodig is.
@@ -135,7 +135,8 @@ dossiersjabloon:
    - **Thema**: geef eventueel het inhoudelijke thema op;
    - **Instructies**: beschrijf wat de student of docent met de module moet
      doen (opmaakveld).
-4. Voeg met **Veld toevoegen** de invulvelden voor de module toe.
+4. Vink onder **Functies** de functies aan die deze module moet krijgen;
+   zie [Stap 5](#5-koppel-functies-aan-de-nieuwe-module).
 5. Herhaal dit voor iedere nieuwe module.
 
 Een nieuwe module kan met **Module verwijderen** weer uit het formulier worden
@@ -154,99 +155,36 @@ Houd rekening met:
 > Ze verschijnt daarna ook onder **Beschikbare onderdelen beheren**, zodat je
 > haar in andere sjablonen kunt hergebruiken.
 
-### 5. Voeg invulvelden toe
+### 5. Koppel functies aan de nieuwe module
 
-Klik binnen een nieuwe module op **Veld toevoegen**. Vul per veld in:
+Onder **Functies** binnen een nieuwe module zie je een kiezer met alle
+bestaande, niet-verwijderde functies.
 
-1. **Veldnaam**  
-   Geef het veld een duidelijke vraag of omschrijving.
-2. **Veldtype**  
-   Kies het type dat past bij het antwoord.
-3. **Hulptekst**  
-   Geef zo nodig extra uitleg of een invulinstructie.
-4. **Verplicht invulveld**  
-   Vink dit aan als de student het veld moet invullen.
+1. Vink de functies aan die deze module moet krijgen. Je kunt meerdere
+   functies selecteren.
+2. De volgorde van je selectie bepaalt de volgorde van de functies in de
+   module; de eerst aangevinkte functie staat bovenaan.
+3. Wil je later functies toevoegen of verwijderen, dan doe je dat op de
+   onderdeelpagina in de Bibliotheek; zie
+   [Een bibliotheekonderdeel beheren](#een-bibliotheekonderdeel-beheren).
 
-Beschikbare veldtypen zijn:
+> **Belangrijk:** nieuwe modules werken met functies, niet met invulvelden.
+> Oude modules en sjablonen die nog invulvelden hebben, blijven gewoon werken
+> en invulbaar. Voor ingewikkelde functies zoals matrices met instelbare
+> cellen gebruik je de matrixontwerper; zie de
+> [Handleiding functies](Handleiding_functies.md#matrix-ontwerpen).
 
-- **Korte tekst** voor een kort antwoord;
-- **Vrije tekst** voor een langere toelichting;
-- **Numeriek veld** voor een getal;
-- **Datum** voor alleen een datum;
-- **Datum en tijd** voor een datum met tijdstip;
-- **Keuzelijst** wanneer de gebruiker één optie uit een vaste lijst kiest;
-- **Observaties** voor observaties;
-- **Matrix** voor antwoorden in rijen en kolommen;
-- **Opgemaakte tekst** voor een antwoord met tekstopmaak.
-
-> **Belangrijk:** invulvelden die je hier toevoegt, worden bij het bewaren
-> vastgelegd in het nieuwe onderdeel. Op de onderdeelpagina in de Bibliotheek
-> kun je deze velden achteraf niet meer bekijken of wijzigen. Wil je een
-> onderdeel later uitbreiden of aanpassen, gebruik dan **functies**; zie
-> [Een bibliotheekonderdeel beheren](#een-bibliotheekonderdeel-beheren).
-
-### 6. Configureer speciale velden
-
-Voor sommige veldtypen verschijnen extra instellingen.
-
-#### Keuzelijst
-
-1. Kies als **Veldtype**: **Keuzelijst**.
-2. Vul bij **Keuzeopties, één per regel** iedere optie op een eigen regel in.
-3. Controleer of er minstens één optie is ingevuld.
-
-Voorbeeld:
-
-```text
-Goed
-Voldoende
-Onvoldoende
-```
-
-#### Matrix
-
-1. Kies als **Veldtype**: **Matrix**.
-2. Vul bij **Matrixrijen, één per regel** de rijen in.
-3. Vul bij **Matrixkolommen, één per regel** de kolommen in.
-4. Controleer of minstens één rij en één kolom zijn ingevuld.
-
-Voorbeeldrijen:
-
-```text
-Communicatie
-Klinisch redeneren
-Samenwerking
-```
-
-Voorbeeldkolommen:
-
-```text
-Niet behaald
-Deels behaald
-Behaald
-```
-
-Velden kunnen met **Veld verwijderen** worden verwijderd voordat het
-dossiersjabloon wordt opgeslagen.
-
-Voor uitgebreidere matrices met instelbare cellen gebruik je beter een functie
-met het veldtype **Matrix** en de matrixontwerper; zie de
-[Handleiding functies](Handleiding_functies.md#matrix-ontwerpen).
-
-### 7. Controleer de volgorde
+### 6. Controleer de volgorde
 
 Controleer vóór het bewaren:
 
 - hebben de bestaande onderdelen de juiste volgnummers;
 - staan de nieuwe modules in de juiste volgorde na de bestaande onderdelen;
 - heeft iedere module een duidelijke, unieke naam;
-- heeft ieder veld een duidelijke veldnaam;
-- zijn verplichte velden alleen gebruikt waar dat nodig is;
-- zijn keuzelijsten voorzien van opties;
-- zijn matrixvelden voorzien van rijen én kolommen;
+- hebben de nieuwe modules de nodige functies;
 - zijn de instructies begrijpelijk voor de gebruiker.
 
-### 8. Bewaar het dossiersjabloon
+### 7. Bewaar het dossiersjabloon
 
 1. Klik onderaan op **Dossier en modules aanmaken**.
 2. Wacht tot het bericht **Dossiersjabloon bewaard.** verschijnt. Je komt
@@ -256,17 +194,19 @@ Controleer vóór het bewaren:
 4. Klik op de kaart en controleer de opbouw: volgorde, onderdelen en
    gekoppelde functies.
 
-Als verplichte gegevens ontbreken, een modulenaam dubbel voorkomt of een
-speciale configuratie niet compleet is, toont het EPD een foutmelding. Vul de
+Als verplichte gegevens ontbreken, een modulenaam dubbel voorkomt of je een
+ongeldige functie hebt geselecteerd, toont het EPD een foutmelding. Vul de
 ontbrekende gegevens aan en bewaar opnieuw. Krijg je de melding
 **Selecteer de bestaande modules opnieuw in de gewenste volgorde.**, vink de
 bestaande onderdelen dan uit en opnieuw aan in de juiste volgorde.
 
-### 9. Koppel functies aan de onderdelen
+### 8. Koppel functies aan de onderdelen
 
-Een nieuw onderdeel heeft nog geen functies. Open het onderdeel via de
-sjabloonkaart (klik op **›** naast het onderdeel) en koppel de gewenste
-functies met **Functie toevoegen**. Zie
+Nieuwe modules krijgen hun functies al bij het aanmaken (zie
+[Stap 5](#5-koppel-functies-aan-de-nieuwe-module)). Wil je later functies
+toevoegen of verwijderen? Open het onderdeel via de sjabloonkaart (klik op
+**›** naast het onderdeel) en gebruik **Functie toevoegen** of
+**Verwijderen**. Zie
 [Een functie koppelen aan een bibliotheekonderdeel](Handleiding_functies.md#een-functie-koppelen-aan-een-bibliotheekonderdeel).
 
 ## Een bestaand dossiersjabloon bewerken
@@ -280,7 +220,7 @@ functies met **Functie toevoegen**. Zie
    volgnummer.
 6. Vink onderdelen aan of uit, of pas de volgorde aan door onderdelen uit en
    opnieuw aan te vinken.
-7. Voeg nieuwe modules en velden toe wanneer dat nodig is.
+7. Voeg nieuwe modules met hun functies toe wanneer dat nodig is.
 8. Controleer de volgorde en de configuratie.
 9. Klik op **Modules toevoegen en bewaren**.
 
@@ -495,11 +435,8 @@ Gebruik deze checklist voordat je het sjabloon beschikbaar stelt:
 - [ ] Alle benodigde onderdelen zijn toegevoegd.
 - [ ] De onderdelen staan in de juiste volgorde (controleer de volgnummers en
       de opengeklapte sjabloonkaart).
-- [ ] Iedere module heeft de nodige functies of invulvelden.
-- [ ] Alle invulvelden hebben een duidelijke naam.
-- [ ] Verplichte velden zijn gecontroleerd.
-- [ ] Keuzelijsten bevatten opties.
-- [ ] Matrixvelden bevatten rijen en kolommen.
+- [ ] Iedere module heeft de nodige functies.
+- [ ] De functies van nieuwe modules staan in de juiste volgorde.
 - [ ] Het sjabloon is opgeslagen en zichtbaar in de Bibliotheek.
 - [ ] Het sjabloon is getest door het aan een oefencasus toe te voegen.
 - [ ] Na een wijziging aan het sjabloon is de melding

@@ -1,14 +1,15 @@
-"""Tests voor bugfix N2 en N3: N2 geeft een module met alleen invulbare
-functies kind FORM; N3 toont de popup "Voorinvulling aangepast" alleen als
-er registraties van die module zijn."""
+"""Tests voor de drie bugfixes: O1 (nieuwe modules gebruiken functies, oude
+veld-routes weg), N2 (module met alleen invulbare functies krijgt kind FORM en
+knoppen voor de student) en N3 (popup "Voorinvulling aangepast" alleen als er
+registraties zijn)."""
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
-from django.urls import reverse
+from django.urls import NoReverseMatch, reverse
 
 from dossier.models import (
     Case, Education, FunctionDefinition, LibraryField, LibraryTemplate,
-    LibraryTemplateFunction, ManagedForm, ManagedQuestion, Module,
+    LibraryTemplateFunction, ManagedForm, ManagedQuestion, Module, ModuleField,
     Patient, Profile, TeachingGroup,
 )
 from dossier.services import (
@@ -157,3 +158,58 @@ class BaseDataPopupTests(BugfixTestBase):
         self.assertEqual(module.configuration[STUDENT_BASE_DATA_VERSION], 1)
         case_page = self.client.get(reverse("dossier:teacher_case", args=[self.case.pk]))
         self.assertContains(case_page, "Voorinvulling aangepast")
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+class OldFieldRoutesRemovedTests(BugfixTestBase):
+    """O1: de oude veld-CRUD-routes bestaan niet meer (404), ook niet voor
+    docenten of beheerders die ze kenden."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.admin = get_user_model().objects.create_superuser("bugfix-admin")
+        cls.module = Module.objects.create(case=cls.case, title="Oude module")
+        cls.module_field = ModuleField.objects.create(
+            module=cls.module, label="Veld", key="veld",
+            field_type="short_text",
+        )
+        cls.template = LibraryTemplate.objects.create(
+            title="Oude sjabloon", category=LibraryTemplate.Category.MODULE,
+            education=cls.education, created_by=cls.teacher,
+        )
+        cls.library_field = LibraryField.objects.create(
+            template=cls.template, key="libraryveld", label="Bibliotheekveld",
+            field_type="short_text",
+        )
+
+    def test_old_field_routes_return_404(self):
+        urls = [
+            f"/docent/casus/{self.case.pk}/module/nieuw/",
+            f"/docent/casus/{self.case.pk}/module/{self.module.pk}/veld/nieuw/",
+            f"/docent/casus/{self.case.pk}/module/{self.module.pk}/veld/{self.module_field.pk}/",
+            f"/docent/casus/{self.case.pk}/module/{self.module.pk}/veld/{self.module_field.pk}/verwijderen/",
+            f"/bibliotheek/{self.template.pk}/veld/nieuw/",
+            f"/bibliotheek/{self.template.pk}/veld/{self.library_field.pk}/",
+            f"/bibliotheek/{self.template.pk}/veld/{self.library_field.pk}/verwijderen/",
+        ]
+        for user in (self.teacher, self.admin):
+            self.client.force_login(user)
+            for url in urls:
+                with self.subTest(user=user.username, url=url):
+                    self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_old_field_route_names_no_longer_reverse(self):
+        names_and_args = [
+            ("teacher_module_create", [self.case.pk]),
+            ("teacher_module_field_create", [self.case.pk, self.module.pk]),
+            ("teacher_module_field_edit", [self.case.pk, self.module.pk, self.module_field.pk]),
+            ("teacher_module_field_delete", [self.case.pk, self.module.pk, self.module_field.pk]),
+            ("library_field_create", [self.template.pk]),
+            ("library_field_edit", [self.template.pk, self.library_field.pk]),
+            ("library_field_delete", [self.template.pk, self.library_field.pk]),
+        ]
+        for name, args in names_and_args:
+            with self.subTest(name=name):
+                with self.assertRaises(NoReverseMatch):
+                    reverse(f"dossier:{name}", args=args)
