@@ -112,6 +112,43 @@ def module_schema(module):
     return [field.as_schema() for field in fields] if fields else legacy_schema(module)
 
 
+def published_base_data(module):
+    """De voorinvulling voor studenten: de data van de meest recent gepubliceerde
+
+    docent-basisregistratie op dit dossieronderdeel (een registratie zonder
+    studentcasus). Is er geen gepubliceerde basisregistratie, dan is er geen
+    voorinvulling en start een student met een leeg formulier."""
+    published = (
+        module.responses.filter(
+            student_case__isnull=True,
+            status=ModuleResponse.Status.PUBLISHED,
+        )
+        .order_by("created_at", "id")
+        .last()
+    )
+    if published is None:
+        return {}
+    return published.data if isinstance(published.data, dict) else {}
+
+
+def prefill_source_data(module):
+    """De huidige voorinvulling voor bewaarcontroles: de data van de recentste
+    docent-basisregistratie op dit dossieronderdeel (gepubliceerde eerst). Bestaat
+    er nog geen basisregistratie, dan valt dit terug op de legacy base_data van
+    het moduleonderdeel, die pas bij een bezoek aan de docentpagina wordt omgezet."""
+    registrations = list(
+        module.responses.filter(student_case__isnull=True).order_by("created_at", "id")
+    )
+    published = [
+        registration for registration in registrations
+        if registration.status == ModuleResponse.Status.PUBLISHED
+    ]
+    source = published[-1] if published else (registrations[-1] if registrations else None)
+    if source is not None:
+        return source.data if isinstance(source.data, dict) else {}
+    return module.base_data if isinstance(module.base_data, dict) else {}
+
+
 def sync_student_module_response(response):
     """Refresh a student's structure from the case while preserving their edits."""
     module = response.module
@@ -120,7 +157,7 @@ def sync_student_module_response(response):
     live_schema = module_schema(module)
     current_data = deepcopy(response.data if isinstance(response.data, dict) else {})
     source_data = deepcopy(response.source_data if isinstance(response.source_data, dict) else {})
-    base_data = deepcopy(module.base_data if isinstance(module.base_data, dict) else {})
+    base_data = deepcopy(published_base_data(module))
     if isinstance(current_data, dict) and not current_data.get("_functions"):
         current_data.pop("_functions", None)
     for key, default in base_data.items():
@@ -399,7 +436,7 @@ def new_registration(student_case, module, *, author):
 
         response.hydrate_from_source()
         response.schema = module_schema(module)
-        response.data = deepcopy(module.base_data if isinstance(module.base_data, dict) else {})
+        response.data = deepcopy(published_base_data(module))
         response.source_data = deepcopy(response.data)
         response.save()
     return response
@@ -409,8 +446,9 @@ def new_base_registration(module, *, author):
     """Docent-basisregistratie: een registratie op een moduleonderdeel zonder
 
     studentcasus. De docent beheert hiermee meerdere versies van de basis-
-    invulling; de gepubliceerde versie kan worden toegepast als voorinvulling
-    (base_data) voor studenten."""
+    invulling; de gepubliceerde versie is de voorinvulling voor studenten.
+    Een nieuwe registratie start met de inhoud van de huidige gepubliceerde
+    versie (of leeg als er nog geen is)."""
     with transaction.atomic():
         response = ModuleResponse.objects.create(
             student_case=None,
@@ -420,7 +458,7 @@ def new_base_registration(module, *, author):
         )
         response.hydrate_from_source()
         response.schema = module_schema(module)
-        response.data = deepcopy(module.base_data if isinstance(module.base_data, dict) else {})
+        response.data = deepcopy(published_base_data(module))
         response.source_data = deepcopy(response.data)
         response.save()
     return response
@@ -607,7 +645,7 @@ def synchronize_student_case(student_case, *, base_data_module_ids=None):
                 remap_function_answers(response, module)
             if module.pk in base_data_module_ids:
                 merged_data = merge_empty_values(
-                    response.data or {}, module.base_data or {}
+                    response.data or {}, published_base_data(module)
                 )
             else:
                 merged_data = response.data

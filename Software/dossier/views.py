@@ -94,6 +94,7 @@ from .services import (
     new_base_registration,
     new_registration,
     pending_student_base_data_version,
+    published_base_data,
     propagate_case_changes,
     registration_function_snapshots,
     registration_is_empty,
@@ -823,16 +824,51 @@ def save_form(request):
             pk=function_id, active=True
         ).exists():
             return JsonResponse({"error": "Het formulier behoort niet tot dit dossieronderdeel."}, status=403)
-        data = deepcopy(module.base_data if isinstance(module.base_data, dict) else {})
+        # Docenten bewerken hun voorinvulling in een basisregistratie (een
+        # registratie zonder studentcasus op dit moduleonderdeel). Zonder
+        # expliciete keuze: de gepubliceerde, anders de nieuwste, anders een
+        # nieuw aangemaakte conceptregistratie.
+        base_registrations = list(
+            module.responses.filter(student_case__isnull=True).order_by("created_at", "id")
+        )
+        registration = None
+        if type(registration_id) is int:
+            registration = next(
+                (item for item in base_registrations if item.pk == registration_id), None
+            )
+        if registration is None:
+            published = [
+                item for item in base_registrations
+                if item.status == ModuleResponse.Status.PUBLISHED
+            ]
+            registration = (
+                published[-1] if published
+                else base_registrations[-1] if base_registrations
+                else new_base_registration(module, author=request.user)
+            )
+        if registration.status == ModuleResponse.Status.PUBLISHED:
+            return JsonResponse({
+                "error": (
+                    "Deze registratie is gepubliceerd en kan niet meer worden bewerkt. "
+                    "Zet haar eerst terug naar concept."
+                )
+            }, status=403)
+        data = deepcopy(registration.data if isinstance(registration.data, dict) else {})
         data, error = apply_saved_answers(
-            request, module, module_schema(module), data, answers, observations,
+            request, module, registration.schema or module_schema(module), data, answers, observations,
             form_key=form_key, function_id=function_id, edit_readonly=True,
         )
         if error:
             return JsonResponse({"error": error}, status=400)
-        module.base_data = data
-        module.save(update_fields=["base_data"])
-        audit(request, "base_dossier.updated", module)
+        old_data = registration.data
+        registration.data = data
+        update_fields = ["data", "updated_at"]
+        if data != old_data:
+            registration.updated_by = request.user
+            registration.revision += 1
+            update_fields += ["updated_by", "revision"]
+        registration.save(update_fields=update_fields)
+        audit(request, "base_dossier.updated", module, registration=registration.pk)
         return JsonResponse({"message": "Bewaard.", "files": saved_files(data, answers)})
 
     if type(registration_id) is not int:
@@ -1339,9 +1375,8 @@ def dossier(request, case_id):
     active_form_key = request.POST.get("form") or request.GET.get("form")
     read_only = bool(selected and selected.read_only)
     if read_only:
-        # Niets in te vullen: de student leest de inhoud van de docent.
-        base_data = selected.module.base_data
-        function_source = base_data if isinstance(base_data, dict) else {}
+        # Niets in te vullen: de student leest de gepubliceerde basisregistratie.
+        function_source = published_base_data(selected.module)
     else:
         function_source = selected_registration.data if selected_registration else None
     function_forms = prepare_function_forms(
@@ -2552,10 +2587,32 @@ def teacher_module(request, case_id, module_id):
         module = Module.objects.select_for_update().get(pk=module.pk)
     # Docent-basisregistraties: registraties van de docent op dit moduleonderdeel,
     # zonder studentcasus. De docent kiest er één via ?registratie=; zonder keuze
-    # blijft het klassieke basisdossier (base_data) het bewerkingsscherm.
+    # wordt automatisch de gepubliceerde (of anders de nieuwste) registratie
+    # getoond. Het klassieke basisdossier (base_data) bestaat niet meer: de
+    # voorinvulling voor studenten is de gepubliceerde registratie zelf.
     basis_registrations = list(
         module.responses.filter(student_case__isnull=True).select_related("created_by", "updated_by")
     )
+    module_is_answerable = bool(
+        schema_has_answers(module_schema(module))
+        or any(snapshot_has_answers(snapshot) for snapshot in function_snapshots)
+    )
+    auto_created = None
+    if not basis_registrations and module_is_answerable:
+        # Eerste bezoek aan een moduleonderdeel zonder registraties: maak een
+        # lege conceptregistratie. Een oude (legacy) base_data wordt eenmalig
+        # overgenomen zodat bestaande voorinvullingen niet verloren gaan.
+        auto_created = new_base_registration(module, author=request.user)
+        legacy_base = module.base_data if isinstance(module.base_data, dict) else {}
+        if legacy_base:
+            auto_created.data = deepcopy(legacy_base)
+            auto_created.save(update_fields=["data"])
+            messages.info(
+                request,
+                "De vroegere voorinvulling is overgezet naar deze conceptregistratie. "
+                "Publiceer haar om studenten ermee te starten.",
+            )
+        basis_registrations.append(auto_created)
     registratie_id = request.POST.get("registratie") or request.GET.get("registratie")
     selected_registration = None
     if registratie_id:
@@ -2566,6 +2623,12 @@ def teacher_module(request, case_id, module_id):
             (item for item in basis_registrations if str(item.pk) == str(registratie_id)),
             None,
         )
+    if selected_registration is None and basis_registrations:
+        published = [
+            item for item in basis_registrations
+            if item.status == ModuleResponse.Status.PUBLISHED
+        ]
+        selected_registration = published[-1] if published else basis_registrations[-1]
     registration_locked = bool(
         selected_registration
         and selected_registration.status == ModuleResponse.Status.PUBLISHED
@@ -2601,25 +2664,25 @@ def teacher_module(request, case_id, module_id):
         registration.save(update_fields=update_fields)
         return True
 
-    def apply_function_data_to_base(function_data):
-        """Schrijf function_data naar base_data en kondig een nieuwe voorinvulling
-        aan bij actieve studentversies. Geeft True terug als de studentkeuze-noodzaak."""
-        base_data_changed = module.base_data != function_data
-        module.base_data = function_data
-        update_fields = ["base_data"]
-        has_active_students = case.student_cases.filter(
+    def bump_base_version():
+        """Verhoog de voorinvulling-versievlag op het moduleonderdeel, zodat
+        actieve studentversies een keuze krijgen bij hun volgende bezoek."""
+        unlocked = Module.objects.select_for_update().get(pk=module.pk)
+        configuration = dict(unlocked.configuration or {})
+        version = configuration.get(STUDENT_BASE_DATA_VERSION, 0)
+        if type(version) is not int or version < 0:
+            version = 0
+        configuration[STUDENT_BASE_DATA_VERSION] = version + 1
+        unlocked.configuration = configuration
+        unlocked.save(update_fields=["configuration"])
+
+    def announce_base_version():
+        """Kondig een nieuwe voorinvulling aan bij actieve studentversies na het
+        publiceren van een basisregistratie. Geeft True terug als studenten een
+        keuze moeten krijgen."""
+        return case.student_cases.filter(
             status=StudentCase.Status.ACTIVE
         ).exists()
-        if base_data_changed and has_active_students:
-            configuration = dict(module.configuration or {})
-            version = configuration.get(STUDENT_BASE_DATA_VERSION, 0)
-            if type(version) is not int or version < 0:
-                version = 0
-            configuration[STUDENT_BASE_DATA_VERSION] = version + 1
-            module.configuration = configuration
-            update_fields.append("configuration")
-        module.save(update_fields=update_fields)
-        return base_data_changed and has_active_students
 
     schema = (
         selected_registration.schema
@@ -2629,14 +2692,14 @@ def teacher_module(request, case_id, module_id):
     source_data = (
         selected_registration.data
         if selected_registration is not None
-        else module.base_data
+        else {}
     )
     form_result = None
     if request.method == "POST":
         action = request.POST.get("action", "save")
         if action == "new":
             registration = new_base_registration(module, author=request.user)
-            messages.success(request, "Nieuwe basisregistratie aangemaakt; de huidige voorinvulling is overgenomen.")
+            messages.success(request, "Nieuwe basisregistratie aangemaakt.")
             return registration_redirect(registration)
         if selected_registration is not None:
             registration = selected_registration
@@ -2687,11 +2750,12 @@ def teacher_module(request, case_id, module_id):
                     registration.status = ModuleResponse.Status.PUBLISHED
                     registration.updated_by = request.user
                     registration.save(update_fields=["status", "updated_by", "updated_at"])
-                    if apply_function_data_to_base(registration.data):
-                        audit(request, "base_dossier.updated", module, published_registration=registration.pk)
+                    bump_base_version()
+                    audit(request, "base_dossier.updated", module, published_registration=registration.pk)
+                    if announce_base_version():
                         messages.success(request, "Registratie gepubliceerd. Kies in de casus of studentversies de nieuwe voorinvulling krijgen.")
                         return redirect("dossier:teacher_case", case_id=case.id)
-                    messages.success(request, "Registratie gepubliceerd en toegepast als voorinvulling.")
+                    messages.success(request, "Registratie gepubliceerd als voorinvulling voor studenten.")
                 return registration_redirect(registration)
         observation_key = action.split(":", 1)[1] if action.startswith("add_observation:") else None
         function_observation_keys = {
@@ -2754,35 +2818,32 @@ def teacher_module(request, case_id, module_id):
                     selected_registration.status = ModuleResponse.Status.PUBLISHED
                     registration_fields.append("status")
                 selected_registration.save(update_fields=registration_fields)
+                if action == "publish":
+                    bump_base_version()
                 audit(request, "registration.saved", selected_registration, observations_added=(
                     len(form_result.added_observations) if form_result else 0
                 ))
                 if action == "publish":
-                    if apply_function_data_to_base(function_data):
-                        audit(request, "base_dossier.updated", module, applied_registration=selected_registration.pk)
+                    audit(request, "base_dossier.updated", module, applied_registration=selected_registration.pk)
+                    if announce_base_version():
                         messages.success(request, "Registratie gepubliceerd. Kies in de casus of studentversies de nieuwe voorinvulling krijgen.")
                         return redirect("dossier:teacher_case", case_id=case.id)
-                    messages.success(request, "Registratie gepubliceerd en toegepast als voorinvulling.")
+                    messages.success(request, "Registratie gepubliceerd als voorinvulling voor studenten.")
                 else:
                     messages.success(request, "Registratie bewaard.")
                 return registration_redirect(selected_registration)
             if missing:
                 messages.error(request, f"Controleer de gemarkeerde velden: {', '.join(missing)}.")
-        elif not missing and data is not None and function_data is not None:
-            needs_choice = apply_function_data_to_base(function_data)
-            audit(request, "base_dossier.updated", module, observations_added=(
-                len(form_result.added_observations) if form_result else 0
-            ))
-            if needs_choice:
-                messages.success(request, "Basisdossier bijgewerkt. Kies in de casus of studentversies de nieuwe voorinvulling krijgen.")
-                return redirect("dossier:teacher_case", case_id=case.id)
-            messages.success(request, "Basisdossier bijgewerkt. Nieuwe studenten starten met deze gegevens.")
         elif missing:
             messages.error(request, f"Controleer de gemarkeerde velden: {', '.join(missing)}.")
         if not missing and (form_result is None or not form_result.errors) and not (
             selected_registration is not None and (missing or (form_result and form_result.errors))
         ):
             return registration_redirect(selected_registration)
+    if auto_created is not None and request.method == "GET":
+        # De bij een eerste bezoek aangemaakte conceptregistratie: toon haar eigen URL.
+        # Een POST blijft op de huidige URL om foutieve invoer te kunnen her tonen.
+        return registration_redirect(auto_created)
     function_forms = prepare_function_forms(function_snapshots, source_data, active_form_key=active_form_key)
     for function in function_forms:
         function["active"] = function["id"] == selected_function_id
@@ -3025,8 +3086,24 @@ def teacher_module_field(request, case_id, module_id, field_id=None):
         item.module = module
         item.save()
         if form.converted_base is not None:
-            module.base_data = {**module.base_data, item.key: form.converted_base}
-            module.save(update_fields=["base_data"])
+            # Zet de omgezette waarde in de voorinvulling: de basisregistratie
+            # van de docent (gepubliceerde eerst, anders de nieuwste).
+            base_registrations = list(
+                module.responses.filter(student_case__isnull=True).order_by("created_at", "id")
+            )
+            published = [
+                registration for registration in base_registrations
+                if registration.status == ModuleResponse.Status.PUBLISHED
+            ]
+            target = published[-1] if published else (
+                base_registrations[-1] if base_registrations
+                else new_base_registration(module, author=request.user)
+            )
+            target.data = {
+                **(target.data if isinstance(target.data, dict) else {}),
+                item.key: form.converted_base,
+            }
+            target.save(update_fields=["data", "updated_at"])
         audit(request, "module_field.updated" if field else "module_field.created", item)
         messages.success(request, "Veld bewaard.")
         announce_case_changes(request, case)

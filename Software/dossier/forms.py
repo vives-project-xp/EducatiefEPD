@@ -8,7 +8,7 @@ from django.core.exceptions import ValidationError
 
 from .matrix import blank, convert_base_values, empty_values, fingerprint, legacy_definition, normalize_definition
 from .widgets import PatientImageInput
-from .services import clean_html
+from .services import clean_html, prefill_source_data
 from .user_display import user_display_label
 
 from .models import (
@@ -163,7 +163,7 @@ class FieldConfigurationForm(forms.ModelForm):
         field_type = cleaned.get("field_type")
         definition = cleaned.get("matrix_definition")
         if isinstance(self.instance, ModuleField) and self.instance.pk and field_type != self.original_schema.get("type"):
-            old_value = self.parent.base_data.get(self.instance.key, "")
+            old_value = prefill_source_data(self.parent).get(self.instance.key, "")
             if self.original_schema.get("type") == "matrix" and isinstance(old_value, dict):
                 old_cells = old_value.get("cells", {}) if self.original_schema.get("matrix_definition") else {"legacy": old_value}
                 has_base_value = not isinstance(old_cells, dict) or any(
@@ -197,7 +197,7 @@ class FieldConfigurationForm(forms.ModelForm):
                 ):
                     self.add_error("required", "Een verplichte matrix heeft minstens één bewerkbare antwoordcel nodig.")
                 if isinstance(self.instance, ModuleField) and self.instance.pk and self.original_schema.get("type") == "matrix":
-                    self.converted_base = convert_base_values(self.original_schema, definition, self.parent.base_data.get(self.instance.key, {}))
+                    self.converted_base = convert_base_values(self.original_schema, definition, prefill_source_data(self.parent).get(self.instance.key, {}))
             except ValidationError as exc:
                 self.add_error("matrix_definition", exc)
         elif self.original_schema.get("matrix_definition") and field_type == "matrix":

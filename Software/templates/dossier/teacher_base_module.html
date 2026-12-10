@@ -9,7 +9,7 @@
       {% if selected_function_id %}<input type="hidden" name="function" value="{{ selected_function_id }}">{% endif %}
       <label for="basis_registratie_keuze">Registratie</label>
       <select id="basis_registratie_keuze" name="registratie" onchange="this.form.submit()">
-        <option value="">Basisdossier (voorinvulling)</option>
+        <option value="">— Kies een registratie —</option>
         {% for registratie in basis_registrations %}
         <option value="{{ registratie.id }}"{% if selected_registration and registratie.id == selected_registration.id %} selected{% endif %}>{{ registratie.display_name }}{% if registratie.status == 'published' %}{% endif %}</option>
         {% endfor %}
@@ -26,7 +26,7 @@
       <button class="primary button" type="submit" name="action" value="new">＋ Nieuwe registratie</button>
     </form>
   </div>
-  {% if selected_registration %}<p class="muted">Bewerk hier een basisregistratie van de docent. Met <strong>Publiceren</strong> wordt deze inhoud het basisdossier (voorinvulling) voor studenten.</p>{% else %}<p class="muted">Voorinvullen is optioneel. Je mag velden en volledige modules leeg laten, ook bij publicatie. Een * geeft een verplicht veld voor studenten aan.</p>{% endif %}
+  {% if selected_registration %}<p class="muted">Bewerk hier een basisregistratie van de docent. Met <strong>Publiceren</strong> wordt deze inhoud de voorinvulling voor studenten.</p>{% else %}<p class="muted">Nog geen registratie gekozen. Maak een nieuwe registratie aan met <strong>＋ Nieuwe registratie</strong>; de gepubliceerde registratie is de voorinvulling voor studenten. Een * geeft een verplicht veld voor studenten aan.</p>{% endif %}
   <form method="post" class="module-form base-dossier-form" enctype="multipart/form-data" data-save-error="{% if missing or form_result.errors %}true{% else %}false{% endif %}">{% csrf_token %}<input type="hidden" name="module" value="{{ module.id }}"><input type="hidden" name="function" value="{{ selected_function_id|default:'' }}"><input type="hidden" name="form" value="{{ active_form_key|default:'' }}">{% if selected_registration %}<input type="hidden" name="registratie" value="{{ selected_registration.id }}">
   <div class="registratie-datum-veld">
     <span class="registratie-veld"><label for="id_registratie_naam">Naam</label> <input type="text" id="id_registratie_naam" name="registratie_naam" value="{{ selected_registration.registratie_naam }}" maxlength="180" placeholder="{{ selected_registration.author_name }}"></span>
