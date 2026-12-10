@@ -1029,11 +1029,14 @@ def parsed_function_data(
                     except (TypeError, ValueError, RecursionError):
                         missing.append(question.get("question", "Matrix") + " (ongeldige matrix)")
                         continue
+                    # Bij indienen (require_complete) moeten verplichte cellen
+                    # ingevuld zijn; de melding noemt de vraag en de cel.
                     normalized, errors, _ = validate_values(
-                        definition, values, current=current_value
+                        definition, values, complete=require_complete, current=current_value
                     )
                     if errors:
-                        missing.extend(errors)
+                        label = question.get("question") or "Matrix"
+                        missing.extend(f"{label} — {error}" for error in errors)
                     value = normalized
                     has_value = any(
                         bool(cell)
