@@ -43,7 +43,9 @@ from .forms import (
     TeachingGroupForm,
 )
 from .auth import EmergencyAdminAuthenticationForm, oidc_end_session_url
-from .function_types import FUNCTION_TYPES, get_function_type, is_display_only
+from .function_types import (
+    FUNCTION_TYPES, SHORT_TEXT_MAX_LENGTH, get_function_type, is_display_only, short_text_value,
+)
 from .matrix import convert_base_values, empty_values, legacy_definition, normalize_definition, validate_values
 from .module_data import parse_module_form, validate_module_data
 from .numbers import normalize_number
@@ -595,7 +597,8 @@ def prepare_function_forms(snapshots, data, selected_function_id=None, active_fo
                     "image": "image",
                     "link": "link",
                     "info": "info",
-                    "text": "long_text",
+                    "text": "text",
+                    "richText": "long_text",
                     "number": "number",
                     "date": "date",
                     "dateTime": "datetime-local",
@@ -644,6 +647,9 @@ def prepare_function_forms(snapshots, data, selected_function_id=None, active_fo
                     "explanation": question.get("explanation", ""),
                     "pending_observation": {},
                 }
+                if mapped_type == "text":
+                    item["value"] = short_text_value(value)
+                    item["max_length"] = SHORT_TEXT_MAX_LENGTH
                 if mapped_type == "file":
                     item["accept"] = accept_attribute(field_type)
                     if value:
@@ -1102,9 +1108,17 @@ def parsed_function_data(
                     elif field_type == "multipleChoice" and has_value:
                         if value not in question.get("options", []):
                             missing.append(question.get("question", "Meerkeuze") + " (ongeldige keuze)")
-                    if field_type == "text":
+                    if field_type == "richText":
                         value = clean_html(value)
                         has_value = bool(value.strip())
+                    elif field_type == "text":
+                        value = short_text_value(value)
+                        has_value = bool(value)
+                        if len(value) > SHORT_TEXT_MAX_LENGTH:
+                            missing.append(
+                                f"{question.get('question') or 'Tekst'} "
+                                f"(maximaal {SHORT_TEXT_MAX_LENGTH} tekens)"
+                            )
                 if require_complete and question.get("required") and not has_value:
                     missing.append(question.get("question", "Dit veld"))
                 function_data[key] = value
@@ -1153,7 +1167,7 @@ ANSWERLESS_FIELD_TYPES = {"image", "link", "info", "unknown"}
 
 # Vraagtypes in functieformulieren die de student invult (zie prepare_function_forms).
 FUNCTION_ANSWER_TYPES = {
-    "text", "number", "date", "dateTime", "time", "multipleChoice", "matrix",
+    "text", "richText", "number", "date", "dateTime", "time", "multipleChoice", "matrix",
     "observation", "observatie", "imageUpload", "fileUpload",
 }
 

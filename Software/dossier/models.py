@@ -405,6 +405,7 @@ class ManagedQuestion(models.Model):
         MATRIX = "matrix"
         MULTIPLE_CHOICE = "multipleChoice"
         TEXT = "text"
+        RICH_TEXT = "richText"
         OBSERVATION = "observation"
         values = tuple(key for key, _ in FUNCTION_TYPE_CHOICES)
         choices = FUNCTION_TYPE_CHOICES

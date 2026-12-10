@@ -207,7 +207,7 @@ class EpdWorkflowTests(TestCase):
         )
         form = ManagedForm.objects.create(function=function, title=function.title)
         ManagedQuestion.objects.create(
-            form=form, field_type=ManagedQuestion.FieldType.TEXT, question="Vraag"
+            form=form, field_type=ManagedQuestion.FieldType.RICH_TEXT, question="Vraag"
         )
         template = LibraryTemplate.objects.create(
             title="Onderdeel met beheerde functie",
