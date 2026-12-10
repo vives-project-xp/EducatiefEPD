@@ -33,7 +33,7 @@ STUDENT_BASE_DATA_VERSION = "student_base_data_version"
 
 # Vraagtypes in functieformulieren die de student invult (idem views.FUNCTION_ANSWER_TYPES).
 FUNCTION_ANSWER_TYPES = {
-    "text", "number", "date", "dateTime", "time", "multipleChoice", "matrix",
+    "text", "richText", "number", "date", "dateTime", "time", "multipleChoice", "matrix",
     "observation", "observatie", "imageUpload", "fileUpload",
 }
 STUDENT_BASE_DATA_HANDLED_VERSION = "student_base_data_handled_version"

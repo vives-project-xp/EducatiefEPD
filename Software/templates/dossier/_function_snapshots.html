@@ -57,7 +57,7 @@
               {% else %}
                 <div class="dynamic-field {% if field.required %}required{% endif %}">
                   <label for="function_{{ field.key }}">{{ field.label }}{% if field.required %}<span class="required-marker" aria-hidden="true"> *</span><span class="visually-hidden"> verplicht</span>{% endif %}</label>
-                  <input id="function_{{ field.key }}" name="function_{{ field.key }}" type="{{ field.type }}" value="{{ field.value }}" {% if field.unit %}aria-describedby="unit_{{ field.key }}"{% endif %} {% if locked %}disabled{% endif %}>
+                  <input id="function_{{ field.key }}" name="function_{{ field.key }}" type="{{ field.type }}" value="{{ field.value }}"{% if field.max_length %} maxlength="{{ field.max_length }}"{% endif %} {% if field.unit %}aria-describedby="unit_{{ field.key }}"{% endif %} {% if locked %}disabled{% endif %}>
                   {% if field.unit %}<small id="unit_{{ field.key }}">{{ field.unit }}</small>{% endif %}
                 </div>
               {% endif %}
