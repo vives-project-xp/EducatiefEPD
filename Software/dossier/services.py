@@ -23,6 +23,7 @@ from .models import (
     ModuleField,
     ModuleResponse,
     StudentCase,
+    UnseenModuleChange,
 )
 from .matrix import legacy_definition
 
@@ -69,14 +70,23 @@ def audit(request, action, target, **details):
     if action.startswith("assignment.") and not isinstance(target, Assignment):
         return
 
+    module = target if isinstance(target, Module) else getattr(target, "module", None)
     case = target if isinstance(target, Case) else getattr(target, "case", None)
     if case is None:
-        module = getattr(target, "module", None)
         case = getattr(module, "case", None)
     if case is None and action == "case.dossier_added":
         case = Case.objects.filter(pk=details.get("case_id")).first()
     if case and case.status == Case.Status.PUBLISHED:
-        StudentCase.objects.filter(case=case).update(has_unseen_case_changes=True)
+        student_cases = StudentCase.objects.filter(case=case)
+        student_cases.update(has_unseen_case_changes=True)
+        if module is not None:
+            UnseenModuleChange.objects.bulk_create(
+                [
+                    UnseenModuleChange(student_case_id=student_case_id, module=module)
+                    for student_case_id in student_cases.values_list("pk", flat=True)
+                ],
+                ignore_conflicts=True,
+            )
 
 
 def legacy_schema(module):

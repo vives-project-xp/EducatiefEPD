@@ -663,6 +663,22 @@ class StudentCase(models.Model):
         return f"{self.owner_name} - {self.case_title or self.case}"
 
 
+class UnseenModuleChange(models.Model):
+    student_case = models.ForeignKey(
+        StudentCase, on_delete=models.CASCADE, related_name="unseen_module_changes"
+    )
+    module = models.ForeignKey(
+        Module, on_delete=models.CASCADE, related_name="unseen_student_changes"
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["student_case", "module"], name="unique_unseen_module_change"
+            ),
+        ]
+
+
 class AssignmentSubmission(models.Model):
     class Status(models.TextChoices):
         TODO = "todo", "In te leveren"

@@ -20,6 +20,7 @@
               data-nav-toggle aria-expanded="{% if selected.key == module.key %}true{% else %}false{% endif %}"
               aria-controls="nav-functions-{{ module.key }}">
               <span>{{ module.title }}</span>
+              {% if module.has_unseen_case_change %}<span class="case-change-dot" title="De docent heeft dit onderdeel gewijzigd" aria-label="De docent heeft dit onderdeel gewijzigd"></span>{% endif %}
               {% if module.revision_requested %}<i class="nav-flag nav-flag-revision" title="Aanpassing gevraagd" aria-hidden="true">!</i>{% elif module.feedback %}<i class="nav-flag" title="Feedback van je docent" aria-hidden="true">✎</i>{% endif %}
               <b aria-hidden="true">⌄</b>
             </button>
@@ -36,6 +37,7 @@
               data-nav-toggle data-nav-url="?module={{ module.key }}&amp;weergave=invoer{% if module.registration_id %}&amp;registratie={{ module.registration_id }}{% endif %}"
               aria-expanded="false" aria-controls="nav-functions-{{ module.key }}">
               <span>{{ module.title }}</span>
+              {% if module.has_unseen_case_change %}<span class="case-change-dot" title="De docent heeft dit onderdeel gewijzigd" aria-label="De docent heeft dit onderdeel gewijzigd"></span>{% endif %}
               {% if module.revision_requested %}<i class="nav-flag nav-flag-revision" title="Aanpassing gevraagd" aria-hidden="true">!</i>{% elif module.feedback %}<i class="nav-flag" title="Feedback van je docent" aria-hidden="true">✎</i>{% endif %}
               <b aria-hidden="true">⌄</b>
             </button>

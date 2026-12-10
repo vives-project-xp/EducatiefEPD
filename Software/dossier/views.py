@@ -1174,6 +1174,17 @@ def dossier(request, case_id):
 
     if selected is None and visible_entries:
         selected = visible_entries[0]
+    unseen_module_ids = set(
+        student_case.unseen_module_changes.values_list("module_id", flat=True)
+    )
+    if selected and selected.module_id in unseen_module_ids:
+        student_case.unseen_module_changes.filter(module_id=selected.module_id).delete()
+        unseen_module_ids.remove(selected.module_id)
+    module_ids_by_key = {entry.key: entry.module_id for entry in visible_entries}
+    for item in sidebar:
+        item["has_unseen_case_change"] = (
+            module_ids_by_key.get(item["key"]) in unseen_module_ids
+        )
     registrations = selected.registrations if selected else []
     selected_registration = next(
         (item for item in registrations if str(item.pk) == registration_id),
