@@ -957,7 +957,10 @@ body {
 }
 
 .nav-subitem {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   color: inherit;
   text-decoration: none;
   min-height: 44px;
@@ -1559,8 +1562,19 @@ select {
   vertical-align: middle;
 }
 
-.nav-item .case-change-dot {
+/* Bolletjes in de zijbalk staan op de blauwe sidebar: dan wit, met vaste
+   grootte zodat ze niet meekrimpen of uitgerekt worden. */
+.nav-item .case-change-dot,
+.nav-subitem .case-change-dot {
   background: #fff;
+  width: 8px;
+  height: 8px;
+  margin: 0;
+  flex: 0 0 auto;
+}
+
+.nav-subitem .case-change-dot {
+  margin-left: auto;
 }
 
 .teacher-grid {

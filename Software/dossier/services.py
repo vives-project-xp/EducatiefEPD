@@ -26,6 +26,7 @@ from .models import (
     ModuleField,
     ModuleResponse,
     StudentCase,
+    UnseenFunctionChange,
     UnseenModuleChange,
 )
 from .matrix import legacy_definition
@@ -997,6 +998,10 @@ def synchronize_template_function_snapshots(template, module):
     )
     existing_function_ids = set()
     inactive_by_function_id = {}
+    # Bolletjes per functie: inhoudelijk gewijzigde en (nieuwe of teruggekomen)
+    # toegevoegde snapshots, voor elke student van een gepubliceerde casus.
+    changed_snapshot_ids = []
+    reactivated_snapshot_ids = []
 
     for snapshot in active_snapshots:
         source_function_id = snapshot.source_function_id
@@ -1034,6 +1039,10 @@ def synchronize_template_function_snapshots(template, module):
                 changed_fields.add(name)
         if changed_fields:
             snapshot.save(update_fields=sorted(changed_fields))
+            if changed_fields & {"title", "kind", "definition"}:
+                # Inhoudswijziging (niet alleen een andere volgorde): de student
+                # krijgt een bolletje bij precies deze functie.
+                changed_snapshot_ids.append(snapshot.pk)
 
     for snapshot in all_snapshots:
         if not snapshot.active and snapshot.source_function_id is not None:
@@ -1057,10 +1066,45 @@ def synchronize_template_function_snapshots(template, module):
             reusable.active = True
             reusable.position = link.position
             reusable.save(update_fields=["active", "position"])
+            reactivated_snapshot_ids.append(reusable.pk)
         else:
             new_snapshots.append(CaseFunctionSnapshot(module=module, **values))
 
     CaseFunctionSnapshot.objects.bulk_create(new_snapshots)
+    added_snapshot_ids = reactivated_snapshot_ids + [
+        snapshot.pk for snapshot in new_snapshots
+    ]
+
+    # Bolletje per nieuwe of gewijzigde functie, voor elke studentversie van een
+    # gepubliceerde casus. Een verwijderde functie verdwijkt uit de zijbalk; het
+    # bolletje op het onderdeel zelf (UnseenModuleChange) meldt dan die wijziging.
+    if module.case.status == Case.Status.PUBLISHED and (
+        changed_snapshot_ids or added_snapshot_ids
+    ):
+        changes = (
+            [
+                (snapshot_id, UnseenFunctionChange.ChangeType.CHANGED)
+                for snapshot_id in changed_snapshot_ids
+            ]
+            + [
+                (snapshot_id, UnseenFunctionChange.ChangeType.ADDED)
+                for snapshot_id in added_snapshot_ids
+            ]
+        )
+        UnseenFunctionChange.objects.bulk_create(
+            [
+                UnseenFunctionChange(
+                    student_case_id=student_case_id,
+                    snapshot_id=snapshot_id,
+                    change_type=change_type,
+                )
+                for student_case_id in StudentCase.objects.filter(
+                    case=module.case
+                ).values_list("id", flat=True)
+                for snapshot_id, change_type in changes
+            ],
+            ignore_conflicts=True,
+        )
 
 
 @transaction.atomic

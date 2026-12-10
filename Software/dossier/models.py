@@ -711,6 +711,31 @@ class UnseenModuleChange(models.Model):
         ]
 
 
+class UnseenFunctionChange(models.Model):
+    """Bijhouden welke student een door de docent gewijzigde functie nog niet heeft geopend."""
+
+    class ChangeType(models.TextChoices):
+        ADDED = "added", "Toegevoegd"
+        CHANGED = "changed", "Gewijzigd"
+
+    student_case = models.ForeignKey(
+        StudentCase, on_delete=models.CASCADE, related_name="unseen_function_changes"
+    )
+    snapshot = models.ForeignKey(
+        CaseFunctionSnapshot, on_delete=models.CASCADE, related_name="unseen_student_changes"
+    )
+    change_type = models.CharField(
+        max_length=8, choices=ChangeType.choices, default=ChangeType.CHANGED
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["student_case", "snapshot"], name="unique_unseen_function_change"
+            ),
+        ]
+
+
 class AssignmentSubmission(models.Model):
     class Status(models.TextChoices):
         TODO = "todo", "In te leveren"

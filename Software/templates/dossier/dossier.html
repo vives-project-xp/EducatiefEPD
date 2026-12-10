@@ -29,6 +29,7 @@
                 <a class="nav-subitem {% if selected_function_id == function.id %}selected{% endif %}"
                   href="{{ function.url }}" {% if selected_function_id == function.id %}aria-current="page"{% endif %}>
                   <span>{{ function.title }}</span>
+                  {% if function.has_unseen_function_change %}{% if function.unseen_function_change_type == 'added' %}<span class="case-change-dot" title="De docent heeft deze functie toegevoegd" aria-label="De docent heeft deze functie toegevoegd"></span>{% else %}<span class="case-change-dot" title="De docent heeft deze functie gewijzigd" aria-label="De docent heeft deze functie gewijzigd"></span>{% endif %}{% endif %}
                 </a>
               {% endfor %}
             </div>

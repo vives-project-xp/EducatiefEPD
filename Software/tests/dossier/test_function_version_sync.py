@@ -32,6 +32,7 @@ from dossier.models import (
     Profile,
     StudentCase,
     TeachingGroup,
+    UnseenFunctionChange,
 )
 from dossier.services import copy_template_to_case, new_registration, start_student_case
 
@@ -263,3 +264,112 @@ class FunctionVersionSyncTests(TestCase):
         self.assertContains(review, "Oude vraag")
         self.assertNotContains(review, "Nieuwe vraag")
         self.assertContains(review, "Bestaand antwoord")
+
+    # --- Bolletjes per functie (UnseenFunctionChange) ---
+
+    def add_other_function(self):
+        other = FunctionDefinition.objects.create(
+            title="Bewustzijn", kind=FunctionDefinition.Kind.FORM,
+        )
+        other_form = ManagedForm.objects.create(function=other, title="Bewustzijn")
+        ManagedQuestion.objects.create(
+            form=other_form, field_type="text", question="Ogen",
+        )
+        self.client.force_login(self.teacher)
+        added = self.client.post(
+            reverse("dossier:library_detail", args=[self.template.id]),
+            {"action": "add_function", "function_ids": [str(other.id)]},
+        )
+        self.assertEqual(added.status_code, 302)
+        return other
+
+    def snapshot_for_function(self, function_id):
+        return CaseFunctionSnapshot.objects.get(
+            module=self.module, source_function_id=function_id, active=True,
+        )
+
+    def unseen_for(self, snapshot_id):
+        return UnseenFunctionChange.objects.filter(
+            student_case=self.student_case, snapshot_id=snapshot_id
+        ).first()
+
+    def test_added_function_gets_dot_for_student(self):
+        other = self.add_other_function()
+        self.resolve("sync_students")
+        new_snapshot = self.snapshot_for_function(other.id)
+        unseen = self.unseen_for(new_snapshot.id)
+        self.assertIsNotNone(unseen)
+        self.assertEqual(unseen.change_type, UnseenFunctionChange.ChangeType.ADDED)
+        page = self.student_page()
+        self.assertContains(page, "De docent heeft deze functie toegevoegd")
+
+    def test_changed_function_content_gets_dot(self):
+        self.save_questions((self.question.id, "Nieuwe vraag"))
+        self.resolve("sync_students")
+        unseen = self.unseen_for(self.snapshot.id)
+        self.assertIsNotNone(unseen)
+        self.assertEqual(unseen.change_type, UnseenFunctionChange.ChangeType.CHANGED)
+        page = self.student_page()
+        self.assertContains(page, "De docent heeft deze functie gewijzigd")
+
+    def test_opening_changed_function_clears_only_that_dot(self):
+        other = self.add_other_function()
+        self.save_questions((self.question.id, "Nieuwe vraag"))
+        self.resolve("sync_students")
+        other_snapshot = self.snapshot_for_function(other.id)
+        self.assertEqual(
+            UnseenFunctionChange.objects.filter(student_case=self.student_case).count(), 2
+        )
+        self.client.force_login(self.student)
+        page = self.client.get(
+            reverse("dossier:dossier", args=[self.case.id]),
+            {
+                "module": self.registration.module_key,
+                "registratie": self.registration.id,
+                "function": self.snapshot.id,
+            },
+        )
+        self.assertEqual(page.status_code, 200)
+        remaining = list(
+            UnseenFunctionChange.objects.filter(
+                student_case=self.student_case
+            ).values_list("snapshot_id", flat=True)
+        )
+        self.assertEqual(remaining, [other_snapshot.id])
+        self.assertNotContains(page, "De docent heeft deze functie gewijzigd")
+
+    def test_standard_selection_does_not_clear_the_dot(self):
+        self.save_questions((self.question.id, "Nieuwe vraag"))
+        self.resolve("sync_students")
+        page = self.student_page()
+        self.assertContains(page, "De docent heeft deze functie gewijzigd")
+        self.assertEqual(
+            UnseenFunctionChange.objects.filter(
+                student_case=self.student_case, snapshot_id=self.snapshot.id
+            ).count(),
+            1,
+        )
+
+    def test_no_resolve_means_no_dot(self):
+        self.save_questions((self.question.id, "Nieuwe vraag"))
+        self.add_other_function()
+        self.assertEqual(
+            UnseenFunctionChange.objects.filter(student_case=self.student_case).count(), 0
+        )
+        page = self.student_page()
+        self.assertNotContains(page, "De docent heeft deze functie")
+
+    def test_draft_case_gets_no_function_dot(self):
+        self.case.status = Case.Status.DRAFT
+        self.case.save(update_fields=["status"])
+        self.save_questions((self.question.id, "Nieuwe vraag"))
+        # Draft cases: resolve raises PermissionDenied (403), no dots created
+        self.client.force_login(self.teacher)
+        response = self.client.post(
+            reverse("dossier:teacher_published_module_resolve", args=[self.case.id, self.module.id]),
+            {"action": "sync_students"},
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(
+            UnseenFunctionChange.objects.filter(student_case=self.student_case).count(), 0
+        )
