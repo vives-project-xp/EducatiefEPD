@@ -2,7 +2,6 @@ import base64
 import binascii
 import logging
 from copy import deepcopy
-from uuid import uuid4
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 import io
@@ -51,6 +50,7 @@ from .auth import EmergencyAdminAuthenticationForm, oidc_end_session_url
 from .function_types import FUNCTION_TYPES, get_function_type, is_display_only
 from .matrix import convert_base_values, empty_values, legacy_definition, normalize_definition, validate_values
 from .module_data import parse_module_form, validate_module_data
+from .uploads import UploadRejected, accept_attribute, display_filename, store_answer_upload
 from .models import (
     Assignment,
     AssignmentReview,
@@ -645,9 +645,10 @@ def prepare_function_forms(snapshots, data, selected_function_id=None, active_fo
                     "explanation": question.get("explanation", ""),
                     "pending_observation": {},
                 }
-                if mapped_type == "file" and value:
-                    filename = str(value).rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
-                    item["filename"] = re.sub(r"^[0-9a-f]{32}_", "", filename)
+                if mapped_type == "file":
+                    item["accept"] = accept_attribute(field_type)
+                    if value:
+                        item["filename"] = display_filename(value)
                 if mapped_type == "matrix":
                     try:
                         definition = question.get("matrixDefinition") or legacy_definition(
@@ -724,46 +725,35 @@ def save_form(request):
         if not isinstance(function_id, int):
             return JsonResponse({"error": "Het formulier kon niet worden gevonden."}, status=404)
 
+    # Alleen observatievelden sturen een lijst: de volledige lijst (bestaande +
+    # nieuwe rijen) vervangt de bewaarde; een lege lijst wist alle observaties.
+    # Elke rij wordt hier al gecontroleerd.
+    observations = {}
     for key, value in list(answers.items()):
-        if isinstance(value, dict) and value.get("type") == "file":
-            upload = request.FILES.get(value.get("name", ""))
-            if upload:
-                max_size = 300000 if "image" in str(value.get("name", "")) else 5000000
-                filename = get_valid_filename(upload.name) or "upload"
-                path = f"function_answers/{uuid4().hex}_{filename}"
-                answers[key] = default_storage.url(default_storage.save(path, upload))
-            else:
-                answers[key] = ""
-        elif isinstance(value, list) and key and (
-            payload.get("form_key") != "module"
-            or key
-        ):
-            if any(isinstance(row, dict) and (
-                "timestamp" in row or "value" in row or "note" in row
-            ) for row in value):
-                normalized_observations = []
-                for row in value:
-                    if not isinstance(row, dict):
-                        return JsonResponse({"error": "Een observatie bevat ongeldige gegevens. Geen waarden zijn bewaard."}, status=400)
-                    timestamp = row.get("timestamp")
-                    observation_value = row.get("value")
-                    note = row.get("note", "")
-                    if not isinstance(timestamp, str) or not isinstance(observation_value, str):
-                        return JsonResponse({"error": "Geef voor elke observatie een tijdstip en een waarde op."}, status=400)
-                    if not observation_value.strip():
-                        return JsonResponse({"error": "Geef voor elke observatie een waarde op."}, status=400)
-                    try:
-                        datetime.fromisoformat(timestamp)
-                    except ValueError:
-                        return JsonResponse({"error": "Geef voor elke observatie een geldig tijdstip op."}, status=400)
-                    if not isinstance(note, str):
-                        return JsonResponse({"error": "De observatietoelichting is ongeldig."}, status=400)
-                    normalized_observations.append({
-                        "timestamp": timestamp,
-                        "value": observation_value.strip(),
-                        "note": note.strip(),
-                    })
-                answers[key] = normalized_observations
+        if isinstance(value, list) and key:
+            normalized_observations = []
+            for row in value:
+                if not isinstance(row, dict):
+                    return JsonResponse({"error": "Een observatie bevat ongeldige gegevens. Geen waarden zijn bewaard."}, status=400)
+                timestamp = row.get("timestamp")
+                observation_value = row.get("value")
+                note = row.get("note", "")
+                if not isinstance(timestamp, str) or not isinstance(observation_value, str):
+                    return JsonResponse({"error": "Geef voor elke observatie een tijdstip en een waarde op."}, status=400)
+                if not observation_value.strip():
+                    return JsonResponse({"error": "Geef voor elke observatie een waarde op."}, status=400)
+                try:
+                    datetime.fromisoformat(timestamp)
+                except ValueError:
+                    return JsonResponse({"error": "Geef voor elke observatie een geldig tijdstip op."}, status=400)
+                if not isinstance(note, str):
+                    return JsonResponse({"error": "De observatietoelichting is ongeldig."}, status=400)
+                normalized_observations.append({
+                    "timestamp": timestamp,
+                    "value": observation_value.strip(),
+                    "note": note.strip(),
+                })
+            observations[key] = normalized_observations
 
     if is_teacher(request.user):
         if type(module_id) is not int:
@@ -775,23 +765,16 @@ def save_form(request):
         ).exists():
             return JsonResponse({"error": "Het formulier behoort niet tot dit dossieronderdeel."}, status=403)
         data = deepcopy(module.base_data if isinstance(module.base_data, dict) else {})
-        if form_key == "module":
-            for key, value in answers.items():
-                if isinstance(value, dict) and "legacyCells" in value:
-                    value = value["legacyCells"]
-                data[key] = value
-        else:
-            function_data = deepcopy(data.get("_functions", {}) if isinstance(data.get("_functions"), dict) else {})
-            for key, value in answers.items():
-                function_data[key] = value
-            if function_data:
-                data["_functions"] = function_data
-            elif "_functions" in data and not function_data:
-                data.pop("_functions")
+        data, error = apply_saved_answers(
+            request, module, module_schema(module), data, answers, observations,
+            form_key=form_key, function_id=function_id, edit_readonly=True,
+        )
+        if error:
+            return JsonResponse({"error": error}, status=400)
         module.base_data = data
         module.save(update_fields=["base_data"])
         audit(request, "base_dossier.updated", module)
-        return JsonResponse({"message": "Bewaard."})
+        return JsonResponse({"message": "Bewaard.", "files": saved_files(data, answers)})
 
     if type(registration_id) is not int:
         return JsonResponse({"error": "De registratie kon niet worden gevonden."}, status=404)
@@ -825,19 +808,12 @@ def save_form(request):
     ):
         return JsonResponse({"error": "Het formulier behoort niet tot dit dossieronderdeel."}, status=403)
     data = deepcopy(response.data if isinstance(response.data, dict) else {})
-    if form_key == "module":
-        for key, value in answers.items():
-            if isinstance(value, dict) and "legacyCells" in value:
-                value = value["legacyCells"]
-            data[key] = value
-    else:
-        function_data = deepcopy(data.get("_functions", {}) if isinstance(data.get("_functions"), dict) else {})
-        for key, value in answers.items():
-            function_data[key] = value
-        if function_data:
-            data["_functions"] = function_data
-        elif "_functions" in data:
-            data.pop("_functions")
+    data, error = apply_saved_answers(
+        request, response.module, response.schema or [], data, answers, observations,
+        form_key=form_key, function_id=function_id, edit_readonly=False,
+    )
+    if error:
+        return JsonResponse({"error": error}, status=400)
     old_data = response.data
     response.data = data
     update_fields = ["data", "updated_at"]
@@ -848,7 +824,93 @@ def save_form(request):
     response.save(update_fields=update_fields)
     record_registration_change(response, request.user, old_data)
     audit(request, "module_response.updated", response)
-    return JsonResponse({"message": "Bewaard.", "revision": response.revision})
+    return JsonResponse({
+        "message": "Bewaard.", "revision": response.revision,
+        "files": saved_files(data, answers),
+    })
+
+
+def apply_saved_answers(
+    request, module, schema, data, answers, observations, *, form_key, function_id,
+    edit_readonly,
+):
+    """Verwerk de antwoorden van één formulier uit save_form met dezelfde controles
+    als het gewone formulier. Geeft (data, None) of (None, foutmelding)."""
+    if form_key == "module":
+        answered = [field for field in schema if field["key"] in answers]
+        post = QueryDict("", mutable=True)
+        current = deepcopy(data)
+        for field in answered:
+            key, value = field["key"], answers[field["key"]]
+            if value is None:
+                continue  # bv. lege matrix: bewaarde waarde blijft
+            if field["type"] == FieldDefinition.FieldType.OBSERVATION:
+                if key in observations:
+                    current[key] = observations[key]
+            elif field["type"] == FieldDefinition.FieldType.MATRIX:
+                if isinstance(value, dict) and isinstance(value.get("legacyCells"), dict):
+                    for cell, cell_value in value["legacyCells"].items():
+                        post[f"field_{key}_{cell}"] = str(cell_value)
+                else:
+                    post[f"matrix_{key}"] = json.dumps(value)
+            elif isinstance(value, str):
+                post[f"field_{key}"] = value
+            else:
+                return None, f"{field['label']} bevat een ongeldige waarde. Er is niets bewaard."
+        result = parse_module_form(post, answered, current, edit_readonly=edit_readonly)
+        if result.errors:
+            labels = [field["label"] for field in answered if field["key"] in result.errors]
+            return None, f"Controleer: {', '.join(labels)}. Er is niets bewaard."
+        for field in answered:
+            if field["key"] in result.data:
+                data[field["key"]] = result.data[field["key"]]
+        return data, None
+
+    if module is None:
+        return None, "Het formulier behoort niet tot dit dossieronderdeel."
+    snapshots = [
+        snapshot for snapshot in module.function_snapshots.all()
+        if snapshot.active and (function_id is None or snapshot.id == function_id)
+    ]
+    post = QueryDict("", mutable=True)
+    files = {}
+    current = deepcopy(data)
+    function_data = current.get("_functions")
+    function_data = deepcopy(function_data) if isinstance(function_data, dict) else {}
+    for key, value in answers.items():
+        if value is None:
+            continue  # bv. lege matrix: bewaarde waarde blijft
+        if key in observations:
+            function_data[key] = observations[key]
+        elif isinstance(value, dict) and value.get("type") == "file":
+            upload = request.FILES.get(f"function_{key}")
+            if upload:
+                files[f"function_{key}"] = upload
+        elif isinstance(value, (dict, list)):
+            post[f"matrix_{key}"] = json.dumps(value)
+        elif isinstance(value, str):
+            post[f"function_{key}"] = value
+        else:
+            return None, "Een antwoord bevat een ongeldige waarde. Er is niets bewaard."
+    if function_data:
+        current["_functions"] = function_data
+    parsed, missing = parsed_function_data(
+        _StoredFunctionRequest(post, files), snapshots, current, only_keys=set(answers),
+    )
+    if missing:
+        return None, f"Controleer: {', '.join(missing)}. Er is niets bewaard."
+    return parsed, None
+
+
+def saved_files(data, answers):
+    """Nieuwe bestandskoppelingen na bewaren, zodat de pagina ze meteen toont."""
+    function_data = data.get("_functions", {}) if isinstance(data, dict) else {}
+    return {
+        key: {"url": function_data[key], "filename": display_filename(function_data[key])}
+        for key, value in answers.items()
+        if isinstance(value, dict) and value.get("type") == "file"
+        and isinstance(function_data, dict) and function_data.get(key)
+    }
 
 def format_observation_timestamp(value):
     if not value:
@@ -862,8 +924,13 @@ def format_observation_timestamp(value):
 
 def parsed_function_data(
     request, snapshots, current_data, *, function_id=None, form_key=None,
-    require_complete=False,
+    require_complete=False, only_keys=None,
 ):
+    """Valideer en verwerk functieantwoorden uit request.POST/FILES.
+
+    only_keys beperkt de verwerking tot die antwoordsleutels (save_form stuurt
+    alleen de velden van één formulier); andere antwoorden blijven ongewijzigd.
+    """
     data = dict(current_data)
     function_data = dict(data.get("_functions", {}))
     missing = []
@@ -883,6 +950,8 @@ def parsed_function_data(
                 key = f"{snapshot.id}_{form_id}_{question_id}"
                 prefix = f"function_{key}"
                 if observation_key is not None and key != observation_key:
+                    continue
+                if only_keys is not None and key not in only_keys:
                     continue
                 if field_type == "matrix":
                     definition = question.get("matrixDefinition") or legacy_definition(
@@ -941,21 +1010,14 @@ def parsed_function_data(
                     has_value = bool(value)
                 elif field_type in {"imageUpload", "fileUpload"}:
                     upload = request.FILES.get(prefix)
+                    # Zonder nieuw bestand blijft het vorige bestand gekoppeld.
                     value = function_data.get(key, "")
                     if upload:
-                        max_size = 300_000 if field_type == "imageUpload" else 5_000_000
-                        valid_image = (
-                            upload.content_type in {"image/png", "image/jpeg", "image/gif", "image/webp"}
-                            and upload.size <= max_size
-                        )
-                        if field_type == "imageUpload" and not valid_image:
-                            missing.append(question.get("question", "Afbeelding") + " (ongeldige afbeelding)")
-                        elif upload.size > max_size:
-                            missing.append(question.get("question", "Bestand") + " (bestand is te groot)")
-                        else:
-                            filename = get_valid_filename(upload.name) or "upload"
-                            path = f"function_answers/{uuid4().hex}_{filename}"
-                            value = default_storage.url(default_storage.save(path, upload))
+                        try:
+                            value = store_answer_upload(upload, field_type)
+                        except UploadRejected as error:
+                            fallback = "Afbeelding" if field_type == "imageUpload" else "Bestand"
+                            missing.append(f"{question.get('question') or fallback} ({error})")
                     has_value = bool(value)
                 else:
                     value = request.POST.get(prefix, "").strip()
@@ -998,9 +1060,9 @@ def parsed_function_data(
 
 
 class _StoredFunctionRequest:
-    def __init__(self, post):
+    def __init__(self, post, files=None):
         self.POST = post
-        self.FILES = {}
+        self.FILES = files or {}
 
 
 def validate_saved_function_data(snapshots, data):

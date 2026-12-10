@@ -1,8 +1,8 @@
 from django.contrib import admin
 from django.conf import settings
 from django.urls import include, path
-from django.views.static import serve
 from dossier import views as dossier_views
+from dossier.uploads import protected_media
 
 urlpatterns = [
     path("accounts/login/", dossier_views.epd_login, name="login"),
@@ -11,7 +11,7 @@ urlpatterns = [
     path("accounts/noodlogin/", dossier_views.emergency_login, name="emergency_login"),
     path("", include("dossier.urls")),
     path("tinymce/", include("tinymce.urls")),
-    path("uploads/<path:path>", serve, {"document_root": settings.MEDIA_ROOT}),
+    path("uploads/<path:path>", protected_media, name="media"),
 ]
 
 if settings.OIDC_ENABLED:
