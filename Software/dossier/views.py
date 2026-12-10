@@ -90,6 +90,7 @@ from .services import (
     module_schema,
     new_registration,
     pending_student_base_data_version,
+    propagate_case_changes,
     registration_is_empty,
     render_rich_text,
     resolve_dossier_module_order,
@@ -167,6 +168,24 @@ def teacher_cases(user):
 
 def editable_case(user, case_id):
     return get_object_or_404(teacher_cases(user), id=case_id)
+
+
+def announce_case_changes(request, case):
+    """Werkt de studentversies van een gepubliceerde casus meteen bij en meldt
+    de docent voor wie de wijziging zichtbaar is."""
+    result = propagate_case_changes(case)
+    if result is None:
+        return
+    updated, locked = result
+    parts = []
+    if updated:
+        versions = "studentversie" if updated == 1 else "studentversies"
+        parts.append(f"De wijziging is meteen zichtbaar in {updated} {versions}.")
+    if locked:
+        versions = "versie blijft" if locked == 1 else "versies blijven"
+        parts.append(f"{locked} ingediende {versions} ongewijzigd.")
+    if parts:
+        messages.info(request, " ".join(parts))
 
 
 def editable_group(user, group_id):
@@ -1614,7 +1633,8 @@ def teacher_case_edit(request, case_id):
         patient_form.save()
         case_form.save()
         audit(request, "case.updated", case)
-        messages.success(request, "Casusgegevens bijgewerkt. Bestaande studentkopieën blijven ongewijzigd.")
+        messages.success(request, "Casusgegevens bijgewerkt.")
+        announce_case_changes(request, case)
         return redirect("dossier:teacher_case", case_id=case.id)
     return render(request, "dossier/teacher_case_form.html", {
         "patient_form": patient_form, "case_form": case_form,
@@ -1707,6 +1727,7 @@ def teacher_case(request, case_id):
     require_teacher(request.user)
     case = editable_case(request.user, case_id)
     student_rows, work_groups, unassigned_students = case_progress_rows(case)
+    student_versions = list(case.student_cases.only("id", "status"))
     groups = TeachingGroup.objects.filter(education=case.education)
     if not is_admin(request.user):
         groups = groups.filter(teacher=request.user)
@@ -1795,6 +1816,8 @@ def teacher_case(request, case_id):
         "module_changes": module_changes,
         "case_modules": case_modules,
         "assignment_form": AssignmentForm(prefix="assignment"),
+        "live_version_count": sum(1 for item in student_versions if not item.locked),
+        "locked_version_count": sum(1 for item in student_versions if item.locked),
     })
 
 
@@ -2098,6 +2121,7 @@ def teacher_case_add_template(request, case_id):
     )
     module = copy_template_to_case(template, case)
     audit(request, "case.template_added", module, template_id=template.id)
+    announce_case_changes(request, case)
     return redirect("dossier:teacher_case", case_id=case.id)
 
 
@@ -2121,6 +2145,7 @@ def teacher_case_add_dossier(request, case_id):
         f"Dossiersjabloon '{dossier.title}' toegepast: {len(modules)} modules gecontroleerd "
         "en waar nodig toegevoegd.",
     )
+    announce_case_changes(request, case)
     return redirect("dossier:teacher_case", case_id=case.id)
 
 
@@ -2219,6 +2244,7 @@ def teacher_assignment(request, case_id, assignment_id=None):
         item.save()
         audit(request, "assignment.updated" if assignment else "assignment.created", item)
         messages.success(request, "Opdracht bewaard.")
+        announce_case_changes(request, case)
         return redirect("dossier:teacher_case", case_id=case.id)
     return render(request, "dossier/teacher_item_form.html", {
         "form": form, "case": case, "title": "Opdracht aanpassen" if assignment else "Opdracht toevoegen",
@@ -2233,7 +2259,10 @@ def teacher_assignment_delete(request, case_id, assignment_id):
     assignment = get_object_or_404(case.assignments, id=assignment_id)
     audit(request, "assignment.deleted", assignment, title=assignment.title)
     assignment.delete()
-    messages.success(request, "Opdracht verwijderd. Bestaande studentkopieën blijven bewaard.")
+    messages.success(
+        request, "Opdracht verwijderd. Antwoorden die studenten al schreven blijven bewaard."
+    )
+    announce_case_changes(request, case)
     return redirect("dossier:teacher_case", case_id=case.id)
 
 
@@ -2250,6 +2279,7 @@ def teacher_module_create(request, case_id):
         module.save()
         audit(request, "module.created", module)
         messages.success(request, "Dossieronderdeel aangemaakt. Voeg nu de velden toe.")
+        announce_case_changes(request, case)
         return redirect("dossier:teacher_module", case_id=case.id, module_id=module.id)
     return render(request, "dossier/teacher_item_form.html", {
         "form": form, "case": case, "title": "Dossieronderdeel toevoegen",
@@ -2587,6 +2617,7 @@ def teacher_module_field(request, case_id, module_id, field_id=None):
             module.save(update_fields=["base_data"])
         audit(request, "module_field.updated" if field else "module_field.created", item)
         messages.success(request, "Veld bewaard.")
+        announce_case_changes(request, case)
         return redirect("dossier:teacher_module", case_id=case.id, module_id=module.id)
     return render(request, "dossier/field_editor.html", {
         "form": form, "case": case, "module": module,
@@ -2606,6 +2637,7 @@ def teacher_module_field_delete(request, case_id, module_id, field_id):
     audit(request, "module_field.deleted", field, label=field.label)
     field.delete()
     messages.success(request, "Veld verwijderd.")
+    announce_case_changes(request, case)
     return redirect("dossier:teacher_module", case_id=case.id, module_id=module.id)
 
 

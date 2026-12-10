@@ -34,6 +34,11 @@
     </form>
     {% endif %}
     </div>
+    {% if case.status == 'published' %}
+      <p class="live-changes-note">
+        Gepubliceerd: wat je hier bewaart, is meteen zichtbaar voor studenten{% if live_version_count %} ({{ live_version_count }} {% if live_version_count == 1 %}studentversie wordt{% else %}studentversies worden{% endif %} bijgewerkt){% endif %}.{% if locked_version_count %} {{ locked_version_count }} ingediende {% if locked_version_count == 1 %}versie blijft{% else %}versies blijven{% endif %} ongewijzigd.{% endif %}
+      </p>
+    {% endif %}
   </div>
   <section class="editor-section">
     <div class="section-heading">
