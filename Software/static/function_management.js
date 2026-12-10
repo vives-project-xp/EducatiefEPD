@@ -749,6 +749,11 @@
           action: "save_form", formId: form.id, title: form.title,
           questions: form.questions,
         });
+        // Nieuwe en gedupliceerde vragen krijgen hun id van de server, zodat een
+        // volgende bewaring ze bijwerkt in plaats van opnieuw aanmaakt.
+        (result.questionIds || []).forEach((id, index) => {
+          if (form.questions[index]) form.questions[index].id = id;
+        });
         saved = structuredClone(state);
         dirty = false;
         saveButton.disabled = true;

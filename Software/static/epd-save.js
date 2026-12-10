@@ -18,6 +18,27 @@
     });
   }
 
+  // Na bewaren: toon het nieuwe bestand en maak het bestandsveld leeg, zodat
+  // een volgende bewaring hetzelfde bestand niet opnieuw uploadt.
+  function showSavedFiles(section, files) {
+    Object.entries(files || {}).forEach(([key, file]) => {
+      const input = [...section.querySelectorAll('input[type="file"]')]
+        .find((item) => item.name === `function_${key}`);
+      if (!input || !file?.url) return;
+      input.value = '';
+      let link = input.parentElement.querySelector('a.dossier-link');
+      if (!link) {
+        link = document.createElement('a');
+        link.className = 'dossier-link';
+        link.target = '_blank';
+        link.rel = 'noopener';
+        input.insertAdjacentElement('afterend', link);
+      }
+      link.href = file.url;
+      link.textContent = file.filename || 'Bestand openen';
+    });
+  }
+
   function getCsrf() {
     return document.querySelector('[name="csrfmiddlewaretoken"]')?.value || '';
   }
@@ -184,6 +205,7 @@
       }
       if (!response.ok) throw new Error(data.error || `Opslaan mislukt (HTTP ${response.status}).`);
       if (revisionField && Number.isInteger(data.revision)) revisionField.value = String(data.revision);
+      showSavedFiles(section, data.files);
       state.saving = false;
       setDirty(section, false);
       status(section, data.message || 'Bewaard.');
