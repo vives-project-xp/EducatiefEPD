@@ -1,8 +1,8 @@
 """Docent-basisregistraties op een casusmodule.
 
 De docent beheert op het moduleonderdeel meerdere registraties (concept of
-gepubliceerd) zonder studentcasus. Een gepubliceerde of toegepaste registratie
-spiegelt naar ``module.base_data`` en wordt zo de voorinvulling voor studenten.
+gepubliceerd) zonder studentcasus. De meest recent gepubliceerde registratie is
+de voorinvulling voor studenten (``published_base_data``).
 Per registratie kan de docent een eigen datum kiezen; zonder datum tonen we de
 aanmaakdatum.
 """
@@ -20,7 +20,7 @@ from dossier.models import (
 )
 from dossier.services import (
     STUDENT_BASE_DATA_VERSION, copy_template_to_case, new_base_registration,
-    new_registration, start_student_case,
+    new_registration, published_base_data, start_student_case,
 )
 
 
@@ -106,9 +106,9 @@ class BasisRegistratiesTests(TestCase):
         self.assertEqual(result.status_code, 302)
         self.assertIn(reverse("dossier:teacher_case", args=[self.case.pk]), result.url)
         registration.refresh_from_db()
-        self.module.refresh_from_db()
         self.assertEqual(registration.status, ModuleResponse.Status.PUBLISHED)
-        self.assertEqual(self.module.base_data, registration.data)
+        # De gepubliceerde registratie zélf is nu de voorinvulling voor studenten.
+        self.assertEqual(published_base_data(self.module), registration.data)
         self.assertEqual(self.module.configuration.get(STUDENT_BASE_DATA_VERSION), 1)
         # Vergrendelde registraties wijzigen niet meer; de datum kan wel.
         result = self.client.post(self.base_url, self.save_payload(registration, field_toelichting="Poging tot wijziging"))
@@ -146,7 +146,9 @@ class BasisRegistratiesTests(TestCase):
         registration.refresh_from_db()
         self.module.refresh_from_db()
         self.assertEqual(registration.status, ModuleResponse.Status.PUBLISHED)
-        self.assertEqual(self.module.base_data, {"toelichting": "Opname afgerond"})
+        # Zonder actieve studentversies is er niets om aan te kondigen: de
+        # published registratie is de voorinvulling, de versievlag blijft afwezig.
+        self.assertEqual(published_base_data(self.module), {"toelichting": "Opname afgerond"})
         self.assertNotIn(STUDENT_BASE_DATA_VERSION, self.module.configuration or {})
 
     def test_eigen_naam_vervangt_maker_in_registratienaam(self):
@@ -175,7 +177,7 @@ class BasisRegistratiesTests(TestCase):
         self.assertEqual(kopie.data, {"toelichting": "Opname afgerond"})
         self.assertEqual(kopie.status, ModuleResponse.Status.CONCEPT)
         self.assertIsNone(kopie.registratie_date)
-        self.assertIsNone(kopie.registratie_naam)
+        self.assertEqual(kopie.registratie_naam, "")  # lege naam: de maker toonbaar
         registration.refresh_from_db()
         self.assertEqual(registration.data, {"toelichting": "Opname afgerond"})
 
@@ -201,8 +203,10 @@ class BasisRegistratiesTests(TestCase):
             "field_toelichting": "Klassieke voorinvulling",
         })
         self.assertEqual(result.status_code, 302)
-        self.module.refresh_from_db()
         registratie.refresh_from_db()
-        self.assertEqual(self.module.base_data, {"toelichting": "Klassieke voorinvulling"})
+        # De docentopslag gaat in een eigen basisregistratie; de studentregistratie
+        # blijft onaangeroerd en module.base_data wordt niet meer beschreven.
+        basis = ModuleResponse.objects.get(student_case__isnull=True, module=self.module)
+        self.assertEqual(basis.data, {"toelichting": "Klassieke voorinvulling"})
         self.assertEqual(registratie.data, {})
-        self.assertFalse(ModuleResponse.objects.filter(student_case__isnull=True).exists())
+        self.assertEqual(self.module.base_data, {})

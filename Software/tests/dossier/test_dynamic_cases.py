@@ -472,7 +472,7 @@ class DynamicCaseTests(TestCase):
         )
         edit_response = self.client.post(
             reverse("dossier:teacher_module", args=[case.pk, module.pk]),
-            {"field_notitie": "Nieuwe standaardwaarde", "action": "save"},
+            {"field_notitie": "Nieuwe standaardwaarde", "action": "publish"},
         )
         self.assertRedirects(edit_response, reverse("dossier:teacher_case", args=[case.pk]))
         self.client.post(
@@ -520,7 +520,7 @@ class DynamicCaseTests(TestCase):
         self.client.force_login(admin)
         edit_response = self.client.post(
             reverse("dossier:teacher_module", args=[case.pk, module.pk]),
-            {"field_notitie": "Nieuwe standaardwaarde", "action": "save"},
+            {"field_notitie": "Nieuwe standaardwaarde", "action": "publish"},
         )
         self.assertRedirects(edit_response, reverse("dossier:teacher_case", args=[case.pk]))
 

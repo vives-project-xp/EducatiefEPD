@@ -25,6 +25,7 @@ from dossier.models import (
     LibraryTemplateFunction,
     ManagedForm,
     ManagedQuestion,
+    ModuleResponse,
     Patient,
     Profile,
     StudentCase,
@@ -33,7 +34,8 @@ from dossier.models import (
 from dossier.auth import EpdOIDCAuthenticationBackend
 from dossier.services import (
     build_sidebar_structure, copy_template_to_case, create_case_structure,
-    ensure_default_templates, new_registration, start_student_case,
+    ensure_default_templates, new_base_registration, new_registration,
+    start_student_case,
 )
 from dossier.matrix import legacy_definition
 from .fixtures import create_library_fixtures
@@ -620,8 +622,11 @@ class EpdWorkflowTests(TestCase):
     def test_student_copy_preserves_initial_values_until_synchronization(self):
         anamnese = self.case.modules.get(title="Anamnese")
         symptom_field = anamnese.fields.get(label="Huidige klachten en symptomen")
-        anamnese.base_data = {symptom_field.key: "Hoofdpijn"}
-        anamnese.save()
+        ModuleResponse.objects.create(
+            module=anamnese, student_case=None, created_by=self.teacher,
+            status=ModuleResponse.Status.PUBLISHED,
+            data={symptom_field.key: "Hoofdpijn"},
+        )
         self.case.publish()
         self.case.save()
 
@@ -633,8 +638,10 @@ class EpdWorkflowTests(TestCase):
         self.case.save()
         self.assignment.content = "Gewijzigde opdracht"
         self.assignment.save()
-        anamnese.base_data = {symptom_field.key: "Buikpijn"}
-        anamnese.save()
+        gewijzigd = new_base_registration(anamnese, author=self.teacher)
+        gewijzigd.data = {symptom_field.key: "Buikpijn"}
+        gewijzigd.status = ModuleResponse.Status.PUBLISHED
+        gewijzigd.save()
 
         student_case.refresh_from_db()
         copied_assignment.refresh_from_db()
@@ -680,11 +687,15 @@ class EpdWorkflowTests(TestCase):
             reverse("dossier:teacher_module", args=[self.case.id, module.id]),
             {f"field_{symptom_field.key}": "Misselijkheid en hoofdpijn", "action": "save"},
         )
+        basis = module.responses.filter(student_case__isnull=True).order_by("created_at", "id").last()
+        self.assertIsNotNone(basis, "verwachte een aangemaakte basisregistratie")
         self.assertRedirects(
-            response, reverse("dossier:teacher_module", args=[self.case.id, module.id])
+            response,
+            reverse("dossier:teacher_module", args=[self.case.id, module.id])
+            + f"?registratie={basis.pk}",
         )
-        module.refresh_from_db()
-        self.assertEqual(module.base_data[symptom_field.key], "Misselijkheid en hoofdpijn")
+        basis.refresh_from_db()
+        self.assertEqual(basis.data[symptom_field.key], "Misselijkheid en hoofdpijn")
 
     def test_case_lifecycle_publish_and_archive(self):
         self.client.login(username="teacher", password="testpass")

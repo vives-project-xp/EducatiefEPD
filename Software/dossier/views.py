@@ -1215,11 +1215,13 @@ def snapshot_has_answers(snapshot):
 class _ModuleEntry:
     """Eén onderdeel van het studentdossier: een casusmodule met haar registraties
     (ook nog zonder registratie), of een losse registratie waarvan de module
-    verwijderd is."""
+    verwijderd is. Gepubliceerde docent-basisregistraties van het onderdeel worden
+    meegegeven als alleen-lezen `docent`-rijen."""
 
-    def __init__(self, module, responses):
+    def __init__(self, module, responses, docent=None):
         self.module = module
         self.responses = responses  # oudste eerst
+        self.docent = docent or []  # gepubliceerde docentregistraties, oudste eerst
 
     @property
     def key(self):
@@ -1232,6 +1234,11 @@ class _ModuleEntry:
     def registrations(self):
         """Nieuwste eerst."""
         return list(reversed(self.responses))
+
+    @property
+    def docent_registrations(self):
+        """Gepubliceerde docentregistraties van dit onderdeel, nieuwste eerst."""
+        return list(reversed(self.docent))
 
     @property
     def module_id(self):
@@ -1306,6 +1313,19 @@ def dossier(request, case_id):
         student_case.module_responses.select_related("module", "created_by", "updated_by")
         .order_by("created_at", "id")
     )
+    # Gepubliceerde docent-basisregistraties (zonder studentcasus) zijn voor de
+    # student alleen-lezen leesbaar bij hun moduleonderdeel.
+    docent_by_module = {}
+    for item in (
+        ModuleResponse.objects.filter(
+            module__case=case,
+            student_case__isnull=True,
+            status=ModuleResponse.Status.PUBLISHED,
+        )
+        .select_related("module", "created_by", "updated_by")
+        .order_by("created_at", "id")
+    ):
+        docent_by_module.setdefault(item.module_id, []).append(item)
     # Elke casusmodule is een onderdeel, ook zonder registratie: de student maakt
     # registraties zelf aan. Registraties zonder module blijven elk een onderdeel.
     responses_by_module = {}
@@ -1316,12 +1336,19 @@ def dossier(request, case_id):
         else:
             responses_by_module.setdefault(response.module_id, []).append(response)
     entries = [
-        _ModuleEntry(module, responses_by_module.pop(module.id, []))
+        _ModuleEntry(
+            module, responses_by_module.pop(module.id, []),
+            docent=docent_by_module.pop(module.id, []),
+        )
         for module in case.modules.prefetch_related("fields", "function_snapshots")
     ]
     # Vangnet: registraties van een module die niet (meer) bij deze casus hoort.
     entries.extend(
-        _ModuleEntry(items[0].module, items) for items in responses_by_module.values()
+        _ModuleEntry(
+            items[0].module, items,
+            docent=docent_by_module.pop(items[0].module_id, []),
+        )
+        for items in responses_by_module.values()
     )
     entries.extend(detached_entries)
 
@@ -1352,9 +1379,17 @@ def dossier(request, case_id):
     if selected is None and visible_entries:
         selected = visible_entries[0]
     registrations = selected.registrations if selected else []
+    docent_registrations = selected.docent_registrations if selected else []
+    # Standaard toont de student altijd zijn eigen nieuwste registratie; een
+    # docentregistratie verschijnt alleen na een expliciete keuze (link of keuzelijst).
     selected_registration = next(
         (item for item in registrations if str(item.pk) == registration_id),
-        registrations[0] if registrations else None,
+        next((item for item in docent_registrations if str(item.pk) == registration_id), None)
+        or (registrations[0] if registrations else None),
+    )
+    # Een geselecteerde docentregistratie is altijd alleen-lezen voor de student.
+    is_docent_registration = selected_registration is not None and any(
+        item.pk == selected_registration.pk for item in docent_registrations
     )
 
     selected_snapshots = selected.active_snapshots if selected else []
@@ -1415,6 +1450,10 @@ def dossier(request, case_id):
         if read_only:
             messages.error(request, "Dit onderdeel bevat alleen informatie van je docent.")
             return entry_redirect(selected, None, "lijst")
+        if any(str(item.pk) == str(request.POST.get("registratie")) for item in docent_registrations):
+            # Docentregistraties zijn voor de student alleen-lezen.
+            messages.error(request, "De registratie van de docent kan niet worden bewerkt.")
+            return entry_redirect(selected, None, "invoer")
         if student_case.locked:
             messages.error(request, "Dit dossier is ingediend en kan niet meer worden gewijzigd.")
             return entry_redirect(selected, selected_registration, "invoer")
@@ -1619,13 +1658,30 @@ def dossier(request, case_id):
                 ),
                 response.data,
             )
+    # Docentregistraties: voor de student altijd alleen-lezen weergave.
+    for entry in entries:
+        for response in entry.docent:
+            response.display_values = prepare_schema_fields(response.schema, response.data)
+            response.function_answers = function_answer_overview(
+                registration_function_snapshots(
+                    response, live_snapshots_by_module.get(response.module_id),
+                    locked=True,
+                ),
+                response.data,
+            )
 
     errors = {}
-    if failed_form is None and selected_registration and request.GET.get("validate") == "1":
+    if (
+        failed_form is None and selected_registration and not is_docent_registration
+        and request.GET.get("validate") == "1"
+    ):
         errors = validate_module_data(selected_registration.schema, selected_registration.data, require_complete=True)
 
     fields = []
-    if selected and view_mode == "invoer" and selected_registration and not read_only:
+    if (
+        selected and view_mode == "invoer" and selected_registration
+        and not read_only and not is_docent_registration
+    ):
         fields = prepare_schema_fields(
             selected_registration.schema,
             failed_form.display_data if failed_form else selected_registration.data,
@@ -1633,11 +1689,18 @@ def dossier(request, case_id):
             pending_observations=failed_form.pending_observations if failed_form else None,
         )
 
+    dropdown_registrations = list(registrations) + list(docent_registrations)
+    for item in docent_registrations:
+        item.is_docent = True
+
     return render(request, "dossier/dossier.html", {
         "case": case, "student_case": student_case, "modules": sidebar,
         "sidebar": sidebar,
         "selected": selected, "query": query,
         "registrations": registrations,
+        "docent_registrations": docent_registrations,
+        "dropdown_registrations": dropdown_registrations,
+        "is_docent_registration": is_docent_registration,
         "selected_registration": selected_registration,
         "view_mode": view_mode,
         "fields": fields,

@@ -7,8 +7,14 @@
       <p class="muted">Door {{ registration.display_name }}{% if student_case.is_group and registration.updated_by_name %} · laatst gewijzigd door {{ registration.updated_by_name }}{% endif %}</p>
     </div>
     <div class="registration-head-actions">
+      {% if docent_registration %}
+        <span class="badge">Docent</span>
+        {% if view_mode == 'lijst' %}
+          <a class="button" href="?module={{ selected.key }}&amp;weergave=invoer&amp;registratie={{ registration.id }}{% if query %}&amp;q={{ query|urlencode }}{% endif %}">Bekijken</a>
+        {% endif %}
+      {% endif %}
       <span class="badge {% if registration.status == 'published' %}badge-published{% else %}badge-concept{% endif %}">{{ registration.get_status_display }}</span>
-      {% if not student_case.locked and registration.kind != 'information' %}
+      {% if not docent_registration and not student_case.locked and registration.kind != 'information' %}
         {% if registration.status == 'published' %}
           <form method="post" class="registration-actions">
             {% csrf_token %}
@@ -36,7 +42,7 @@
       {% endif %}
     </div>
   </header>
-  {% include 'dossier/_registration_feedback.html' %}
+  {% if not docent_registration %}{% include 'dossier/_registration_feedback.html' %}{% endif %}
   {% for field in registration.display_values %}
     <div class="response-value"><strong>{{ field.label }}</strong>
       {% if field.matrix_payload %}

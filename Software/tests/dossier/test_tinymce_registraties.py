@@ -117,12 +117,17 @@ class StudentDossierTests(TestCase):
         group = TeachingGroup.objects.create(name="TR-groep", education=cls.education, teacher=cls.teacher)
         group.members.add(cls.student, cls.other)
         cls.case.allowed_groups.add(group)
-        # Invulmodule met voorinvulling van de docent.
+        # Invulmodule met voorinvulling van de docent: een gepubliceerde
+        # basisregistratie (registratie zonder studentcasus).
         cls.form_module = Module.objects.create(
-            case=cls.case, title="Anamnese", position=0, base_data={"reden": "Voorinvulling docent"},
+            case=cls.case, title="Anamnese", position=0,
         )
         ModuleField.objects.create(
             module=cls.form_module, key="reden", label="Reden", field_type="long_text", position=0,
+        )
+        ModuleResponse.objects.create(
+            module=cls.form_module, student_case=None, created_by=cls.teacher,
+            status=ModuleResponse.Status.PUBLISHED, data={"reden": "Voorinvulling docent"},
         )
         # Alleen informatie: instructies zonder invulvelden.
         cls.info_module = Module.objects.create(

@@ -47,6 +47,15 @@ class TeacherOptionalPrefillTests(TestCase):
         self.publish_url = reverse("dossier:teacher_case_transition", args=[self.case.pk])
         self.module_url = reverse("dossier:teacher_module", args=[self.case.pk, self.module.pk])
 
+    def base_data(self):
+        """De voorinvulling staat nu in de basisregistratie die de docentpagina
+        aanmaakt, niet meer in module.base_data."""
+        registration = self.module.responses.filter(
+            student_case__isnull=True,
+        ).order_by("created_at", "id").last()
+        self.assertIsNotNone(registration, "verwachte een aangemaakte basisregistratie")
+        return registration.data
+
     def test_publish_accepts_unfilled_required_fields(self):
         response = self.client.post(self.publish_url, {"action": "publish"}, follow=True)
         self.assertContains(response, "Casus gepubliceerd voor studenten.")
@@ -97,22 +106,20 @@ class TeacherOptionalPrefillTests(TestCase):
             with self.subTest(user=user.username):
                 self.client.force_login(user)
                 response = self.client.post(self.module_url, {"action": "save"}, follow=True)
-                self.assertContains(response, "Basisdossier bijgewerkt.")
+                self.assertContains(response, "Registratie bewaard.")
                 self.assertContains(response, "Voorinvullen is optioneel.")
-                self.module.refresh_from_db()
                 for key in ("short_text", "long_text", "rich_text", "number", "date", "datetime", "select"):
-                    self.assertEqual(self.module.base_data[key], "")
-                self.assertEqual(self.module.base_data["matrix"], {"0_0": ""})
-                self.assertEqual(self.module.base_data.get("observation", []), [])
+                    self.assertEqual(self.base_data()[key], "")
+                self.assertEqual(self.base_data()["matrix"], {"0_0": ""})
+                self.assertEqual(self.base_data().get("observation", []), [])
 
     def test_partial_prefill_accepts_zero_and_preserves_required_schema(self):
         response = self.client.post(self.module_url, {
             "action": "save", "field_number": "0", "field_short_text": "Gedeeltelijk ingevuld",
         }, follow=True)
-        self.assertContains(response, "Basisdossier bijgewerkt.")
-        self.module.refresh_from_db()
-        self.assertEqual(self.module.base_data["number"], "0")
-        self.assertEqual(self.module.base_data["short_text"], "Gedeeltelijk ingevuld")
+        self.assertContains(response, "Registratie bewaard.")
+        self.assertEqual(self.base_data()["number"], "0")
+        self.assertEqual(self.base_data()["short_text"], "Gedeeltelijk ingevuld")
         self.assertTrue(all(self.module.fields.values_list("required", flat=True)))
 
     def test_invalid_nonempty_prefill_is_rejected_without_partial_save(self):
