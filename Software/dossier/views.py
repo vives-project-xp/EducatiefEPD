@@ -86,8 +86,10 @@ from .services import (
     copy_template_to_case,
     create_case_structure,
     detach_module_responses,
+    bump_function_templates,
     ensure_default_templates,
     freeze_function_definitions,
+    function_definition,
     module_schema,
     new_registration,
     pending_student_base_data_version,
@@ -1784,10 +1786,11 @@ def teacher_case_edit(request, case_id):
 def library_function_changes(module):
     template = module.source_template
     if template is None:
-        return [], []
+        return [], [], []
     live_links = list(
         template.function_links.filter(function__deleted_at__isnull=True)
         .select_related("function")
+        .prefetch_related("function__forms__questions")
     )
     active_snapshots = list(module.function_snapshots.filter(active=True))
     live_ids = {link.function_id for link in live_links}
@@ -1805,7 +1808,19 @@ def library_function_changes(module):
         if snapshot.source_function_id is not None
         and snapshot.source_function_id not in live_ids
     ]
-    return added, removed
+    links_by_function = {link.function_id: link for link in live_links}
+    changed = [
+        links_by_function[snapshot.source_function_id].function.title
+        for snapshot in active_snapshots
+        if snapshot.source_function_id in links_by_function
+        and (
+            snapshot.title != links_by_function[snapshot.source_function_id].function.title
+            or snapshot.definition != function_definition(
+                links_by_function[snapshot.source_function_id].function
+            )
+        )
+    ]
+    return added, removed, changed
 
 
 def case_students(case):
@@ -1935,7 +1950,7 @@ def teacher_case(request, case_id):
             and module.source_template
             and module_has_unhandled_change(module)
         ):
-            added_functions, removed_functions = library_function_changes(module)
+            added_functions, removed_functions, changed_functions = library_function_changes(module)
             module_changes.append({
                 "module": module,
                 "is_removal": module_change_is_removal(module),
@@ -1944,6 +1959,7 @@ def teacher_case(request, case_id):
                 ),
                 "added_functions": added_functions,
                 "removed_functions": removed_functions,
+                "changed_functions": changed_functions,
             })
 
     return render(request, "dossier/teacher_case.html", {
@@ -3434,11 +3450,35 @@ def duplicate_managed_form(function, source_form):
     return duplicate
 
 
+def _current_function_definition(function_id):
+    function = (
+        FunctionDefinition.objects.select_for_update()
+        .prefetch_related("forms__questions")
+        .filter(id=function_id, deleted_at__isnull=True)
+        .first()
+    )
+    return function, (function_definition(function) if function else None)
+
+
 @login_required
 @require_POST
 @transaction.atomic
 def function_action(request, function_id):
+    """Acties uit Functiebeheer. Verandert de inhoud van de functie (naam,
+    formulieren, vragen of instellingen), dan krijgt elk gekoppeld
+    bibliotheekonderdeel een nieuwe versie: casussen tonen dan 'Bibliotheek
+    gewijzigd' en kunnen de nieuwe versie overnemen."""
     require_teacher(request.user)
+    _, before = _current_function_definition(function_id)
+    response = _function_action(request, function_id)
+    if before is not None and response.status_code == 200:
+        function, after = _current_function_definition(function_id)
+        if function is not None and after != before:
+            bump_function_templates(function)
+    return response
+
+
+def _function_action(request, function_id):
     function = get_object_or_404(
         FunctionDefinition.objects.select_for_update(), id=function_id, deleted_at__isnull=True
     )
@@ -3609,6 +3649,7 @@ def function_action(request, function_id):
             return function_api_error("Ongeldige vragenlijst.")
         valid_types = set(ManagedQuestion.FieldType.values)
         prepared = []
+        requested_ids = []
         try:
             for position, item in enumerate(incoming):
                 if not isinstance(item, dict) or item.get("fieldType") not in valid_types:
@@ -3630,6 +3671,7 @@ def function_action(request, function_id):
                         matrix_definition = normalize_definition(matrix_definition)
                     except ValidationError as error:
                         raise ValueError(error.messages[0])
+                requested_ids.append(item.get("id"))
                 prepared.append(ManagedQuestion(
                     form=form,
                     position=position,
@@ -3651,10 +3693,26 @@ def function_action(request, function_id):
             return function_api_error(str(error), warning=True)
         form.title = title
         form.save(update_fields=["title"])
-        form.questions.filter(field_type__in=valid_types).delete()
-        ManagedQuestion.objects.bulk_create(prepared)
+        # Bestaande vragen worden bijgewerkt (zelfde id): antwoorden van studenten
+        # hangen aan het vraag-id en blijven zo gekoppeld. Een id telt één keer;
+        # een gedupliceerde vraag wordt een nieuwe vraag.
+        existing = {
+            question.id: question
+            for question in form.questions.filter(field_type__in=valid_types)
+        }
+        for question, requested_id in zip(prepared, requested_ids):
+            current = existing.pop(requested_id, None) if type(requested_id) is int else None
+            if current is not None:
+                question.pk = current.pk
+                question.save(force_update=True)
+            else:
+                question.save()
+        ManagedQuestion.objects.filter(pk__in=list(existing)).delete()
         audit(request, "function.form_saved", function, form_id=form.id)
-        return JsonResponse({"ok": True, "message": "Wijzigingen opgeslagen"})
+        return JsonResponse({
+            "ok": True, "message": "Wijzigingen opgeslagen",
+            "questionIds": [question.pk for question in prepared],
+        })
     return function_api_error("Onbekende actie.")
 
 

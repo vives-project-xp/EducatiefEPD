@@ -718,42 +718,61 @@ def _function_snapshot_values(link):
         "title": link.function.title,
         "kind": link.function.kind,
         "position": link.position,
-        "definition": {
-            "title": link.function.title,
-            "kind": link.function.kind,
-            "forms": [
-                {
-                    "id": form.id,
-                    "title": form.title,
-                    "position": form.position,
-                    "questions": [
-                        {
-                            "id": question.id,
-                            "fieldType": question.field_type,
-                            "question": question.question,
-                            "unit": question.unit,
-                            "required": question.required,
-                            "options": question.options,
-                            "columns": question.columns,
-                            "rows": question.rows,
-                            "matrixDefinition": deepcopy(question.matrix_definition) or (
-                                legacy_definition(question.rows, question.columns)
-                                if question.field_type == "matrix" else {}
-                            ),
-                            "url": question.url,
-                            "buttonText": question.button_text,
-                            "image": question.image,
-                            "caption": question.caption,
-                            "explanation": question.explanation,
-                            "position": question.position,
-                        }
-                        for question in form.questions.all()
-                    ],
-                }
-                for form in link.function.forms.all()
-            ],
-        },
+        "definition": function_definition(link.function),
     }
+
+
+def function_definition(function):
+    """De inhoud van een functie zoals een casus ze bewaart (CaseFunctionSnapshot)."""
+    return {
+        "title": function.title,
+        "kind": function.kind,
+        "forms": [
+            {
+                "id": form.id,
+                "title": form.title,
+                "position": form.position,
+                "questions": [
+                    {
+                        "id": question.id,
+                        "fieldType": question.field_type,
+                        "question": question.question,
+                        "unit": question.unit,
+                        "required": question.required,
+                        "options": question.options,
+                        "columns": question.columns,
+                        "rows": question.rows,
+                        "matrixDefinition": deepcopy(question.matrix_definition) or (
+                            legacy_definition(question.rows, question.columns)
+                            if question.field_type == "matrix" else {}
+                        ),
+                        "url": question.url,
+                        "buttonText": question.button_text,
+                        "image": question.image,
+                        "caption": question.caption,
+                        "explanation": question.explanation,
+                        "position": question.position,
+                    }
+                    for question in form.questions.all()
+                ],
+            }
+            for form in function.forms.all()
+        ],
+    }
+
+
+def bump_function_templates(function):
+    """Een functie veranderde: elk actief bibliotheekonderdeel dat haar gebruikt
+    krijgt een nieuwe versie, zodat casussen 'Bibliotheek gewijzigd' tonen."""
+    templates = list(
+        LibraryTemplate.objects.select_for_update()
+        .filter(function_links__function=function, status=LibraryTemplate.Status.ACTIVE)
+        .distinct()
+    )
+    for template in templates:
+        template.version += 1
+        template.save(update_fields=["version", "updated_at"])
+    return templates
 
 
 def _template_function_links(template):
@@ -972,9 +991,20 @@ def synchronize_template_function_snapshots(template, module):
 
         existing_function_ids.add(source_function_id)
         link = next(item for item in links if item.function_id == source_function_id)
+        changed_fields = set()
         if snapshot.position != link.position or source_id_was_missing:
             snapshot.position = link.position
-            snapshot.save(update_fields=["source_function_id", "position"])
+            changed_fields |= {"source_function_id", "position"}
+        # Gewijzigde vragen of instellingen: de snapshot (zelfde id, dus dezelfde
+        # antwoordsleutels) krijgt de actuele inhoud. Ingediend werk toont zijn
+        # eigen kopie (ModuleResponse.function_definitions).
+        values = _function_snapshot_values(link)
+        for name in ("title", "kind", "definition"):
+            if getattr(snapshot, name) != values[name]:
+                setattr(snapshot, name, values[name])
+                changed_fields.add(name)
+        if changed_fields:
+            snapshot.save(update_fields=sorted(changed_fields))
 
     for snapshot in all_snapshots:
         if not snapshot.active and snapshot.source_function_id is not None:
