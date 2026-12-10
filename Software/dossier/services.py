@@ -19,6 +19,7 @@ from .models import (
     LibraryDossier,
     LibraryTemplate,
     CaseFunctionSnapshot,
+    FrozenFunctionSnapshot,
     ManagedForm,
     Module,
     ModuleField,
@@ -581,6 +582,8 @@ def synchronize_student_case(student_case, *, base_data_module_ids=None):
         for response in module_responses:
             detached = response.module_id is None
             response.module = module
+            if detached:
+                remap_function_answers(response, module)
             if module.pk in base_data_module_ids:
                 merged_data = merge_empty_values(
                     response.data or {}, module.base_data or {}
@@ -771,12 +774,98 @@ def synchronize_module_to_students(module, *, apply_base_data=False):
         )
 
 
+def active_function_definitions(module):
+    """Kopie van de actieve functieformulieren van een module (zie
+    ModuleResponse.function_definitions)."""
+    return [
+        snapshot.frozen()
+        for snapshot in module.function_snapshots.all()
+        if snapshot.active
+    ]
+
+
+def freeze_function_definitions(responses):
+    """Bewaar in elke registratie de functieformulieren waarop geantwoord werd,
+    bv. bij indienen: latere wijzigingen aan de module veranderen dan niet hoe
+    het ingediende werk getoond wordt."""
+    definitions_by_module = {}
+    for response in responses:
+        module = response.module
+        if module is None:
+            continue
+        if module.pk not in definitions_by_module:
+            definitions_by_module[module.pk] = active_function_definitions(module)
+        definitions = definitions_by_module[module.pk]
+        if response.function_definitions != definitions:
+            response.function_definitions = definitions
+            response.save(update_fields=["function_definitions"])
+
+
+def registration_function_snapshots(response, live_snapshots=None, *, locked=False):
+    """Functieformulieren waarmee een registratie getoond wordt: de bewaarde
+    kopie als de module weg is of de studentversie ingediend is, anders de
+    actieve formulieren van de module."""
+    frozen = response.function_definitions if isinstance(response.function_definitions, list) else []
+    if response.module_id is None or (locked and frozen):
+        return [FrozenFunctionSnapshot(item) for item in frozen]
+    if live_snapshots is None:
+        live_snapshots = [
+            snapshot for snapshot in response.module.function_snapshots.all()
+            if snapshot.active
+        ]
+    return live_snapshots
+
+
+def remap_function_answers(response, module):
+    """Een losgekoppelde registratie komt terug bij een (nieuwe) module van
+    hetzelfde bibliotheekonderdeel: zet antwoorden van de oude functiekopie over
+    naar de nieuwe snapshot van dezelfde functie. Geeft True bij een wijziging."""
+    data = response.data if isinstance(response.data, dict) else {}
+    answers = data.get("_functions")
+    frozen = response.function_definitions if isinstance(response.function_definitions, list) else []
+    if not isinstance(answers, dict) or not answers or not frozen:
+        return False
+    new_ids = {
+        snapshot.source_function_id: snapshot.id
+        for snapshot in module.function_snapshots.all()
+        if snapshot.active and snapshot.source_function_id is not None
+    }
+    old_to_new = {
+        str(item.get("id")): str(new_ids[item.get("source_function_id")])
+        for item in frozen
+        if isinstance(item, dict) and item.get("source_function_id") in new_ids
+    }
+    remapped, moved = {}, {}
+    for key, value in answers.items():
+        snapshot_id, separator, rest = str(key).partition("_")
+        if separator and snapshot_id in old_to_new:
+            moved[f"{old_to_new[snapshot_id]}_{rest}"] = value
+        else:
+            remapped[key] = value
+    for key, value in moved.items():
+        # Een antwoord dat al onder de nieuwe sleutel staat, wint.
+        remapped.setdefault(key, value)
+    if remapped == answers:
+        return False
+    response.data = {**data, "_functions": remapped}
+    return True
+
+
 @transaction.atomic
 def detach_module_responses(module):
-    ModuleResponse.objects.filter(module=module).update(
-        module=None,
-        source_template_id_snapshot=module.source_template_id,
-    )
+    """Koppel registraties los van een module die verwijderd wordt. Antwoorden
+    en een kopie van de functieformulieren blijven bewaard (ingediende versies
+    houden de kopie van het moment van indienen)."""
+    definitions = active_function_definitions(module)
+    responses = ModuleResponse.objects.filter(module=module).select_related("student_case")
+    for response in responses:
+        if not (response.student_case.locked and response.function_definitions):
+            response.function_definitions = definitions
+        response.module = None
+        response.source_template_id_snapshot = module.source_template_id
+        response.save(update_fields=[
+            "module", "source_template_id_snapshot", "function_definitions",
+        ])
 
 
 @transaction.atomic

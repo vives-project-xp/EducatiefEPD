@@ -87,10 +87,12 @@ from .services import (
     create_case_structure,
     detach_module_responses,
     ensure_default_templates,
+    freeze_function_definitions,
     module_schema,
     new_registration,
     pending_student_base_data_version,
     propagate_case_changes,
+    registration_function_snapshots,
     registration_is_empty,
     render_rich_text,
     resolve_dossier_module_order,
@@ -701,6 +703,61 @@ def prepare_function_forms(snapshots, data, selected_function_id=None, active_fo
     return prepared
 
 
+def _has_content(value):
+    if isinstance(value, dict):
+        return any(_has_content(item) for item in value.values())
+    if isinstance(value, list):
+        return any(_has_content(item) for item in value)
+    return value not in ("", None)
+
+
+def function_answer_overview(snapshots, data):
+    """Ingevulde functieantwoorden per functie en formulier, om te lezen (docent-
+    beoordeling en registratiekaarten). Lege vragen en vaste inhoud vallen weg."""
+    from .matrix import cell_spec, value_for
+
+    overview = []
+    for function in prepare_function_forms(snapshots, data):
+        forms = []
+        for form in function["forms"]:
+            fields = []
+            for field in form["fields"]:
+                if field["type"] in ANSWERLESS_FIELD_TYPES:
+                    continue
+                if field["type"] == "observation":
+                    if field["original_observations"] is not None:
+                        field["value"] = field["original_observations"]
+                elif field["type"] == "matrix":
+                    payload = field.get("matrix_payload") or {}
+                    values = payload.get("values") or {}
+                    if not _has_content(values.get("cells", {})):
+                        continue
+                    definition = payload["definition"]
+                    field["matrix_display_rows"] = []
+                    for row in definition.get("rows", []):
+                        cells = []
+                        for column in definition.get("columns", []):
+                            spec = cell_spec(definition, row["id"], column["id"])
+                            cell = spec.get("text", "") if spec.get("type") == "label" else value_for(values, spec, row["id"], column["id"])
+                            if type(cell) is bool:
+                                cell = "Ja" if cell else "Nee"
+                            elif isinstance(cell, list):
+                                cell = "; ".join(str(entry) for entry in cell)
+                            cells.append(cell)
+                        field["matrix_display_rows"].append({"label": row.get("label", ""), "cells": cells})
+                if not _has_content(field["value"]):
+                    continue
+                if field["type"] == "long_text":
+                    field["rendered_value"] = render_rich_text(field["value"])
+                field["display_type"] = {"datetime-local": "datetime"}.get(field["type"], field["type"])
+                fields.append(field)
+            if fields:
+                forms.append({"title": form["title"], "show_title": form["show_title"], "fields": fields})
+        if forms:
+            overview.append({"id": function["id"], "title": function["title"], "forms": forms})
+    return overview
+
+
 @login_required
 @require_POST
 @transaction.atomic
@@ -1262,6 +1319,11 @@ def dossier(request, case_id):
     )
 
     selected_snapshots = selected.active_snapshots if selected else []
+    if selected_registration is not None:
+        # Ingediend of losgekoppeld werk toont de bewaarde functieformulieren.
+        selected_snapshots = registration_function_snapshots(
+            selected_registration, selected_snapshots, locked=student_case.locked,
+        )
     function_id = request.POST.get("function") or request.GET.get("function")
     try:
         selected_function_id = int(function_id) if function_id else None
@@ -1432,7 +1494,8 @@ def dossier(request, case_id):
             data = form_result.data if not form_result.errors else None
         function_data, function_missing = parsed_function_data(
             request,
-            selected_snapshots,
+            # Antwoorden bij een verwijderde module blijven alleen-lezen.
+            selected_snapshots if target.module_id is not None else [],
             data if data is not None else target.data,
             function_id=selected_function_id,
             form_key=active_form_key,
@@ -1502,9 +1565,20 @@ def dossier(request, case_id):
 
         failed_form = None
 
+    live_snapshots_by_module = {
+        entry.module.id: entry.active_snapshots for entry in entries if entry.module is not None
+    }
     for response in responses:
         if not hasattr(response, "display_values"):
             response.display_values = prepare_schema_fields(response.schema, response.data)
+        if not hasattr(response, "function_answers"):
+            response.function_answers = function_answer_overview(
+                registration_function_snapshots(
+                    response, live_snapshots_by_module.get(response.module_id),
+                    locked=student_case.locked,
+                ),
+                response.data,
+            )
 
     errors = {}
     if failed_form is None and selected_registration and request.GET.get("validate") == "1":
@@ -1541,6 +1615,14 @@ def dossier(request, case_id):
         "form_locked": bool(read_only or student_case.locked or (
             selected_registration is not None
             and selected_registration.status == ModuleResponse.Status.PUBLISHED
+        )),
+        # Functieantwoorden bij een verwijderde module zijn alleen-lezen.
+        "functions_locked": bool(read_only or student_case.locked or (
+            selected_registration is not None
+            and (
+                selected_registration.status == ModuleResponse.Status.PUBLISHED
+                or selected_registration.module_id is None
+            )
         )),
         # Module-invulvelden (voor hun eigen Bewaren-knop).
         "answerable_fields": schema_has_answers(
@@ -1604,6 +1686,12 @@ def submit_student_case(request, case_id):
     student_case.status = StudentCase.Status.SUBMITTED
     student_case.submitted_at = timezone.now()
     student_case.save(update_fields=["status", "submitted_at", "updated_at"])
+    # Bewaar de functieformulieren waarop de student antwoordde: latere
+    # bibliotheekwijzigingen veranderen het ingediende werk dan niet.
+    freeze_function_definitions(
+        student_case.module_responses.select_related("module")
+        .prefetch_related("module__function_snapshots")
+    )
     # Gevraagde aanpassingen zijn met deze nieuwe indiening afgehandeld.
     student_case.module_responses.filter(revision_requested=True).update(revision_requested=False)
     record_contribution(
@@ -2759,6 +2847,10 @@ def render_teacher_student_case(request, student_case, *, bound_forms=None):
             contributions["per_response"].get(response.id, []) if contributions else []
         )
         response.display_values = prepare_schema_fields(response.schema, response.data)
+        response.function_answers = function_answer_overview(
+            registration_function_snapshots(response, locked=student_case.locked),
+            response.data,
+        )
         response.feedback_form = bound_forms.get(("module", response.id)) or ModuleFeedbackForm(
             initial={"feedback": response.feedback, "revision_requested": response.revision_requested},
             auto_id=f"id_module_%s_{response.id}",
