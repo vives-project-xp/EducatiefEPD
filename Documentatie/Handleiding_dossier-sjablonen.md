@@ -389,6 +389,27 @@ toegevoegd onderdeel komt achteraan in het Basisdossier.
 Gebruik deze optie als slechts één extra module nodig is en een volledig
 dossiersjabloon niet nodig is.
 
+## Modules of een dossiersjabloon uit een casus verwijderen
+
+Een module die niet (meer) in de casus hoort, haal je weg op de casuspagina:
+
+- **Eén module**: klik onder **Basisdossier** op **Verwijder** naast de module.
+- **Alle modules van een dossiersjabloon**: klik onder **Dossiersjablonen in
+  deze casus** op **Dossier verwijderen** naast het sjabloon. Dit haalt alle
+  modules weg die met dat sjabloon in de casus kwamen.
+
+Het EPD vraagt eerst om bevestiging. Dit kan in een concept én in een
+gepubliceerde casus. Het verwijdert alleen de kopie in deze casus: het
+bibliotheekonderdeel en het dossiersjabloon blijven in de Bibliotheek bestaan.
+
+In een **gepubliceerde** casus zien studenten de wijziging meteen; hun casus
+krijgt het bolletje *casus gewijzigd*. Wat studenten al invulden, blijft
+bewaard: de melding na het verwijderen vermeldt hoeveel registraties alleen-
+lezen bewaard blijven. Student en docent kunnen die antwoorden nog lezen, maar
+niet meer wijzigen. Voeg je hetzelfde bibliotheekonderdeel later opnieuw toe,
+dan sluiten de bewaarde registraties van nog niet ingediende dossiers weer aan
+op de nieuwe module en kan de student ze weer bewerken.
+
 ## Wijzigingen in dossieronderdelen verwerken
 
 Wanneer een onderdeel of dossiersjabloon in de Bibliotheek verandert, toont
@@ -396,8 +417,11 @@ de casuspagina een venster **Bibliotheek gewijzigd** met de titel
 **Wijzigingen in dossieronderdelen**. Per module zie je wat er veranderd is:
 
 - **Aangepast in de bibliotheek**: nieuwe versie van het onderdeel, of een
-  gewijzigde volgorde in het dossiersjabloon. Toegevoegde of verwijderde
-  functies worden apart vermeld.
+  gewijzigde volgorde in het dossiersjabloon. Toegevoegde, verwijderde of
+  gewijzigde functies worden apart vermeld (**Functie(s) toegevoegd**,
+  **Functie(s) verwijderd**, **Functie(s) gewijzigd**). Een functie geldt als
+  gewijzigd zodra iemand in **Functies beheren** haar naam, formulieren of
+  vragen aanpast.
 - **Verwijderd uit de bibliotheek**: het onderdeel of het dossiersjabloon is
   verwijderd, of het onderdeel is uit het sjabloon gehaald.
 - **Voorinvulling aangepast**: de voorinvulling in het Basisdossier is
@@ -418,9 +442,12 @@ Kies per module:
 Bij een **gepubliceerde** casus geldt de keuze voor de casus én de
 studentversies. **Nieuwe versie gebruiken** probeert dan ook de nog
 bewerkbare studentversies bij te werken. Ingediende of vergrendelde dossiers
-worden niet aangepast. Bij het verwijderen van een module uit een
-gepubliceerde casus worden de bestaande studentantwoorden losgekoppeld van
-die module.
+worden niet aangepast. Bij een gewijzigde functie zien studenten de aangepaste
+vragen met hun bestaande antwoorden; een ingediend dossier blijft de vragen
+tonen zoals ze waren bij het indienen. Bij het verwijderen van een module uit
+een gepubliceerde casus worden de bestaande studentantwoorden losgekoppeld van
+die module: ze blijven leesbaar voor student en docent, ook de antwoorden in
+functies, maar kunnen niet meer gewijzigd worden.
 
 Zie ook
 [Bibliotheekversies en bestaande casussen](Handleiding_functies.md#bibliotheekversies-en-bestaande-casussen).

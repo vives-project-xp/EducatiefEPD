@@ -750,6 +750,9 @@ class EpdWorkflowTests(TestCase):
         submission.answer = "Ingevuld antwoord"
         submission.status = AssignmentSubmission.Status.SUBMITTED
         submission.save()
+        # Pas na volledige indiening kan het dossier 'Beoordeeld' worden (T6).
+        student_case.status = StudentCase.Status.SUBMITTED
+        student_case.save(update_fields=["status"])
 
         self.client.login(username="teacher", password="testpass")
         response = self.client.post(
@@ -1023,9 +1026,13 @@ class EpdWorkflowTests(TestCase):
 
     def test_admin_can_create_education_and_teacher_cannot(self):
         url = reverse("dossier:education_create")
-        self.client.login(username="student", password="testpass")
-        self.assertEqual(self.client.post(url, {"name": "Zorgkunde", "slug": "zorgkunde"}).status_code, 403)
-        self.client.logout()
+        for username in ("teacher", "student"):
+            with self.subTest(username=username):
+                self.client.login(username=username, password="testpass")
+                self.assertEqual(self.client.get(url).status_code, 403)
+                self.assertEqual(self.client.post(url, {"name": "Zorgkunde", "slug": "zorgkunde"}).status_code, 403)
+                self.client.logout()
+        self.assertFalse(Education.objects.filter(slug="zorgkunde").exists())
         self.client.login(username="admin", password="testpass")
         self.assertRedirects(
             self.client.post(url, {"name": "Zorgkunde", "slug": "zorgkunde"}),
