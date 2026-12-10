@@ -1,5 +1,6 @@
 import re
 from copy import deepcopy
+from dataclasses import dataclass, field as dataclass_field
 from urllib.parse import urlencode, urlparse
 
 from django.db import transaction
@@ -688,6 +689,8 @@ def _synchronize_template_module(template, module, fields=None):
             "rows": deepcopy(source_field.rows),
             "columns": deepcopy(source_field.columns),
             "matrix_definition": deepcopy(source_field.matrix_definition),
+            # Een eigen veld met dezelfde sleutel wordt door de bibliotheek overgenomen.
+            "from_library": True,
         }
         field = existing_fields.get(source_field.key)
         if field is None:
@@ -696,7 +699,9 @@ def _synchronize_template_module(template, module, fields=None):
             for name, value in values.items():
                 setattr(field, name, value)
             field.save(update_fields=list(values))
-    module.fields.exclude(key__in=source_keys).delete()
+    # Alleen velden die uit de bibliotheek kwamen en daar verdwenen zijn, verdwijnen
+    # ook uit de casus. Eigen velden van de casus blijven altijd staan.
+    module.fields.filter(from_library=True).exclude(key__in=source_keys).delete()
     return module
 
 
@@ -821,6 +826,7 @@ def copy_template_to_case(template, case, source_dossier=None):
             required=field.required, position=field.position,
             options=field.options, rows=field.rows, columns=field.columns,
             matrix_definition=deepcopy(field.matrix_definition),
+            from_library=True,
         )
         for field in fields
     ])
@@ -921,8 +927,28 @@ def copy_library_dossier_to_case(dossier, case):
     ]
 
 
+@dataclass
+class DossierSyncResult:
+    """Uitkomst van synchronize_dossier_additions_to_cases."""
+
+    added_modules: int = 0
+    # Eigen casussen waaraan nieuwe onderdelen werden toegevoegd.
+    changed_cases: list = dataclass_field(default_factory=list)
+    # Casussen van andere docenten met dit sjabloon als bron: die blijven ongemoeid.
+    other_case_count: int = 0
+    membership_changed: bool = False
+
+
 @transaction.atomic
-def synchronize_dossier_additions_to_cases(dossier, previous_template_ids):
+def synchronize_dossier_additions_to_cases(dossier, previous_template_ids, *, owner):
+    """Neemt een gewijzigd dossiersjabloon over in de casussen van ``owner``.
+
+    Een dossiersjabloon is gedeeld, maar alleen de eigen casussen van wie het
+    sjabloon bewaart veranderen mee: geen toegevoegde onderdelen en geen
+    verwijder- of volgordemeldingen in casussen van collega's. Zij halen nieuwe
+    onderdelen zelf op via 'Dossier uit bibliotheek toevoegen'. Een nieuw
+    onderdeel komt meteen in de eigen casus, zonder wijzigingsvenster.
+    """
     entries = list(
         dossier.module_entries.select_related("template").filter(
             template__status=LibraryTemplate.Status.ACTIVE,
@@ -934,12 +960,17 @@ def synchronize_dossier_additions_to_cases(dossier, previous_template_ids):
     current_template_ids = {entry.template_id for entry in entries}
     membership_changed = previous_template_ids != current_template_ids
 
-    case_ids = Module.objects.filter(
+    case_ids = set(Module.objects.filter(
         Q(configuration__source_library_dossier_id=dossier.pk)
         | Q(configuration__source_library_dossier_id=str(dossier.pk))
-    ).values_list("case_id", flat=True).distinct()
-    cases = Case.objects.filter(id__in=case_ids)
-    added_modules = 0
+    ).values_list("case_id", flat=True))
+    source_cases = Case.objects.filter(id__in=case_ids)
+    result = DossierSyncResult(
+        # exclude() telt ook casussen zonder eigenaar mee als 'andere'.
+        other_case_count=source_cases.exclude(created_by=owner).count(),
+        membership_changed=membership_changed,
+    )
+    cases = source_cases.filter(created_by=owner).order_by("pk")
     for case in cases:
         for module in case.modules.select_for_update().all():
             configuration = dict(module.configuration or {})
@@ -956,6 +987,7 @@ def synchronize_dossier_additions_to_cases(dossier, previous_template_ids):
                     configuration.pop("library_removal_handled", None)
                 module.configuration = configuration
                 module.save(update_fields=["configuration"])
+        added_to_case = 0
         for entry in added_entries:
             existing_module = case.modules.filter(source_template=entry.template).first()
             if existing_module:
@@ -970,10 +1002,13 @@ def synchronize_dossier_additions_to_cases(dossier, previous_template_ids):
                         "configuration", "source_template_version"
                     ])
                 continue
-            module = copy_template_to_case(entry.template, case, source_dossier=dossier)
-            module.source_template_version = max(entry.template.version - 1, 0)
-            module.save(update_fields=["source_template_version"])
-            added_modules += 1
+            # De eigenaar voegde het onderdeel zelf toe: de kopie volgt meteen de
+            # actuele bibliotheekversie, dus er volgt geen wijzigingsvenster.
+            copy_template_to_case(entry.template, case, source_dossier=dossier)
+            added_to_case += 1
+        if added_to_case:
+            result.added_modules += added_to_case
+            result.changed_cases.append(case)
 
         modules_by_template = {
             module.source_template_id: module
@@ -1002,7 +1037,7 @@ def synchronize_dossier_additions_to_cases(dossier, previous_template_ids):
                 configuration.pop("library_dossier_order_handled_position", None)
             module.configuration = configuration
             module.save(update_fields=["configuration"])
-    return added_modules
+    return result
 
 
 @transaction.atomic

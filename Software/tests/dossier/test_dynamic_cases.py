@@ -149,7 +149,7 @@ class DynamicCaseTests(TestCase):
         module.save(update_fields=["source_template_version"])
 
         dossier.module_entries.filter(template=templates[0]).delete()
-        synchronize_dossier_additions_to_cases(dossier, {templates[0].pk})
+        synchronize_dossier_additions_to_cases(dossier, {templates[0].pk}, owner=self.teacher)
         resolve_url = reverse(
             "dossier:teacher_removed_module_resolve", args=[case.pk, module.pk]
         )
@@ -158,7 +158,7 @@ class DynamicCaseTests(TestCase):
         LibraryDossierModule.objects.create(
             dossier=dossier, template=templates[0], position=0
         )
-        synchronize_dossier_additions_to_cases(dossier, set())
+        synchronize_dossier_additions_to_cases(dossier, set(), owner=self.teacher)
         module.refresh_from_db()
         self.assertNotIn("library_removal_handled", module.configuration)
 
@@ -171,7 +171,7 @@ class DynamicCaseTests(TestCase):
         self.assertEqual(module.source_template_version, templates[0].version)
 
         dossier.module_entries.filter(template=templates[0]).delete()
-        synchronize_dossier_additions_to_cases(dossier, {templates[0].pk})
+        synchronize_dossier_additions_to_cases(dossier, {templates[0].pk}, owner=self.teacher)
         page = self.client.get(reverse("dossier:teacher_case", args=[case.pk]))
 
         self.assertContains(page, "Wijzigingen in dossieronderdelen")
@@ -190,7 +190,9 @@ class DynamicCaseTests(TestCase):
             module.save(update_fields=["configuration", "source_template_version"])
 
         dossier.module_entries.filter(template=templates[0]).delete()
-        synchronize_dossier_additions_to_cases(dossier, {template.pk for template in templates})
+        synchronize_dossier_additions_to_cases(
+            dossier, {template.pk for template in templates}, owner=self.teacher
+        )
         page = self.client.get(reverse("dossier:teacher_case", args=[case.pk]))
 
         self.assertEqual(len(page.context["module_changes"]), 1)
@@ -211,7 +213,9 @@ class DynamicCaseTests(TestCase):
             module.save(update_fields=["configuration"])
 
         dossier.module_entries.filter(template=templates[0]).delete()
-        synchronize_dossier_additions_to_cases(dossier, {template.pk for template in templates})
+        synchronize_dossier_additions_to_cases(
+            dossier, {template.pk for template in templates}, owner=self.teacher
+        )
         module = modules[0]
         module.refresh_from_db()
         module.configuration["library_removal_handled"] = True
@@ -225,16 +229,19 @@ class DynamicCaseTests(TestCase):
         LibraryDossierModule.objects.create(
             dossier=dossier, template=added_template, position=2
         )
-        synchronize_dossier_additions_to_cases(dossier, {templates[1].pk})
+        synchronize_dossier_additions_to_cases(dossier, {templates[1].pk}, owner=self.teacher)
         added_module = case.modules.get(source_template=added_template)
 
         page = self.client.get(reverse("dossier:teacher_case", args=[case.pk]))
 
-        self.assertEqual(len(page.context["module_changes"]), 2)
+        # De eerder behouden verwijdering vraagt opnieuw een keuze. Het nieuwe
+        # onderdeel staat meteen in de eigen casus, zonder wijzigingsvenster.
+        self.assertEqual(len(page.context["module_changes"]), 1)
         changed_module_ids = {
             change["module"].pk for change in page.context["module_changes"]
         }
-        self.assertEqual(changed_module_ids, {modules[0].pk, added_module.pk})
+        self.assertEqual(changed_module_ids, {modules[0].pk})
+        self.assertEqual(added_module.source_template_version, added_template.version)
 
     def test_removing_published_module_preserves_student_answers(self):
         dossier, _ = self.new_bundle()
@@ -299,7 +306,7 @@ class DynamicCaseTests(TestCase):
         LibraryDossierModule.objects.create(
             dossier=dossier, template=templates[0], position=0
         )
-        synchronize_dossier_additions_to_cases(dossier, {templates[1].pk})
+        synchronize_dossier_additions_to_cases(dossier, {templates[1].pk}, owner=self.teacher)
         updated_module = case.modules.get(source_template=templates[0])
 
         reopened_case, created = start_student_case(case, student)
@@ -347,7 +354,7 @@ class DynamicCaseTests(TestCase):
         LibraryDossierModule.objects.create(
             dossier=dossier, template=templates[0], position=0
         )
-        synchronize_dossier_additions_to_cases(dossier, {templates[1].pk})
+        synchronize_dossier_additions_to_cases(dossier, {templates[1].pk}, owner=self.teacher)
 
         updated_module = case.modules.get(source_template=templates[0])
         reopened_case, created = start_student_case(case, student)
@@ -397,7 +404,9 @@ class DynamicCaseTests(TestCase):
         LibraryDossierModule.objects.create(
             dossier=dossier, template=templates[0], position=1
         )
-        synchronize_dossier_additions_to_cases(dossier, {template.pk for template in templates})
+        synchronize_dossier_additions_to_cases(
+            dossier, {template.pk for template in templates}, owner=self.teacher
+        )
 
         page = self.client.get(reverse("dossier:teacher_case", args=[case.pk]))
         self.assertEqual(len(page.context["module_changes"]), 2)

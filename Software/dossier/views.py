@@ -3482,6 +3482,29 @@ def function_trash_action(request):
     return function_api_error("Onbekende actie.")
 
 
+def library_dossier_saved_message(sync_result):
+    """Melding na het bewaren van een dossiersjabloon: welke eigen casussen
+    meteen veranderden en dat casussen van collega's ongemoeid blijven."""
+    parts = ["Dossiersjabloon bewaard."]
+    if sync_result is None:
+        return parts[0]
+    changed = sync_result.changed_cases
+    if changed:
+        cases = "eigen casus" if len(changed) == 1 else "eigen casussen"
+        text = f"Nieuwe onderdelen toegevoegd aan {len(changed)} {cases}"
+        published = sum(1 for case in changed if case.status == Case.Status.PUBLISHED)
+        if published:
+            text += f", waarvan {published} gepubliceerd (meteen zichtbaar voor studenten)"
+        parts.append(text + ".")
+    others = sync_result.other_case_count
+    if others and (changed or sync_result.membership_changed):
+        if others == 1:
+            parts.append("1 casus van een andere docent blijft ongewijzigd.")
+        else:
+            parts.append(f"{others} casussen van andere docenten blijven ongewijzigd.")
+    return " ".join(parts)
+
+
 @login_required
 @transaction.atomic
 def library_dossier(request, dossier_id=None):
@@ -3562,10 +3585,21 @@ def library_dossier(request, dossier_id=None):
                     rows=field_data["rows"],
                     columns=field_data["columns"],
                 )
+        sync_result = None
         if dossier:
-            synchronize_dossier_additions_to_cases(item, previous_template_ids)
+            # Alleen de eigen casussen van wie bewaart veranderen mee (ook voor beheerders).
+            sync_result = synchronize_dossier_additions_to_cases(
+                item, previous_template_ids, owner=request.user
+            )
+            for changed_case in sync_result.changed_cases:
+                # Audit zet bij een gepubliceerde casus ook het bolletje voor studenten.
+                audit(
+                    request, "case.dossier_added", changed_case,
+                    dossier_id=item.pk, source="library_dossier",
+                )
+                propagate_case_changes(changed_case)
         audit(request, "library_dossier.updated" if dossier else "library_dossier.created", item)
-        messages.success(request, "Dossiersjabloon bewaard.")
+        messages.success(request, library_dossier_saved_message(sync_result))
         return redirect("dossier:library_list")
     return render(request, "dossier/library_dossier_form.html", {
         "form": form,
