@@ -1337,6 +1337,13 @@ select {
   border: 1px solid var(--line);
   border-left: 4px solid var(--blue);
   box-shadow: 0 6px 20px #1d2a3e22;
+  transition: opacity 0.5s ease, transform 0.5s ease;
+}
+
+.message.message-fade {
+  opacity: 0;
+  transform: translateY(-6px);
+  pointer-events: none;
 }
 
 .message.error {

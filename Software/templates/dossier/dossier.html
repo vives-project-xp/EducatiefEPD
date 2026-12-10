@@ -151,16 +151,17 @@
               {% if not form_locked and selected_registration.kind != 'information' %}
                 <p class="muted">Je kunt onvolledige invoer bewaren. Velden met * zijn verplicht bij het indienen van het volledige dossier. Bewaren slaat ook ingevulde observaties op.</p>
               {% endif %}
-              {% include 'dossier/_dynamic_fields.html' with locked=form_locked %}
-              {% include 'dossier/_function_snapshots.html' with locked=form_locked function_save=True %}
+              {% include 'dossier/_dynamic_fields.html' with locked=form_locked inline_save=False %}
+              {% include 'dossier/_function_snapshots.html' with locked=form_locked function_save=False %}
               {% if not student_case.locked and selected_registration.kind != 'information' %}
                 <div class="registration-actions registration-form-actions">
                   {% if selected_registration.status == 'published' %}
                     <p class="muted">Deze registratie is gepubliceerd en kan niet meer worden bewerkt. Zet haar terug naar concept om alsnog te wijzigen.</p>
                     <button class="button" type="submit" name="action" value="unpublish" formnovalidate>Terug naar concept</button>
                   {% else %}
+                    <button class="primary button" type="submit" name="action" value="save" formnovalidate>Concept bewaren</button>
                     {% if has_answers %}
-                      <button class="primary button" type="submit" name="action" value="publish">Publiceren</button>
+                      <button class="secundary button" type="submit" name="action" value="publish">Publiceren</button>
                     {% endif %}
                     <button class="outline button danger" type="submit" name="action" value="delete" formnovalidate
                       onclick="return confirm('Deze registratie definitief verwijderen?')">Verwijderen</button>
