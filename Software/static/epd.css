@@ -1559,6 +1559,10 @@ select {
   vertical-align: middle;
 }
 
+.nav-item .case-change-dot {
+  background: #fff;
+}
+
 .teacher-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
