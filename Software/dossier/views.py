@@ -1018,11 +1018,13 @@ def format_observation_timestamp(value):
 
 
 def parsed_function_data(
-    request, snapshots, current_data, *, function_id=None, form_key=None,
+    request, snapshots, current_data, *, function_id=None,
     require_complete=False, only_keys=None,
 ):
     """Valideer en verwerk functieantwoorden uit request.POST/FILES.
 
+    Verwerkt álle formulieren van de meegegeven snapshots: een volledige
+    pagina-POST stuurt ook de velden van niet-actieve (verborgen) tabbladen mee.
     only_keys beperkt de verwerking tot die antwoordsleutels (save_form stuurt
     alleen de velden van één formulier); andere antwoorden blijven ongewijzigd.
     """
@@ -1034,10 +1036,7 @@ def parsed_function_data(
     for snapshot in snapshots:
         for form in (snapshot.definition or {}).get("forms", []):
             form_id = form.get("id", form.get("position", 0))
-            current_form_key = f"{snapshot.id}-{form_id}"
             if function_id is not None and snapshot.id != function_id:
-                continue
-            if form_key is not None and current_form_key != form_key:
                 continue
             for question in form.get("questions", []):
                 field_type = question.get("fieldType")
@@ -1537,7 +1536,9 @@ def dossier(request, case_id):
             selected_snapshots if target.module_id is not None else [],
             data if data is not None else target.data,
             function_id=selected_function_id,
-            form_key=active_form_key,
+            # Zonder form_key-filter: de pagina post alle formulieren van de
+            # groep mee (verborgen tabbladen submit hun velden ook), dus alle
+            # formulieren worden bewaard, niet alleen het actieve tabblad.
             require_complete=False,
         )
         missing.extend(function_missing)
@@ -2750,9 +2751,9 @@ def teacher_module(request, case_id, module_id):
                     registration.status = ModuleResponse.Status.PUBLISHED
                     registration.updated_by = request.user
                     registration.save(update_fields=["status", "updated_by", "updated_at"])
-                    bump_base_version()
                     audit(request, "base_dossier.updated", module, published_registration=registration.pk)
                     if announce_base_version():
+                        bump_base_version()
                         messages.success(request, "Registratie gepubliceerd. Kies in de casus of studentversies de nieuwe voorinvulling krijgen.")
                         return redirect("dossier:teacher_case", case_id=case.id)
                     messages.success(request, "Registratie gepubliceerd als voorinvulling voor studenten.")
@@ -2787,8 +2788,9 @@ def teacher_module(request, case_id, module_id):
         function_data, function_missing = parsed_function_data(
             request, function_snapshots,
             data if data is not None else source_data,
-            function_id=selected_function_id,
-            form_key=active_form_key,
+            # Zonder filter op functie of formulier: het basisdossierformulier
+            # post de velden van alle (eventueel verborgen) functietabbladen mee,
+            # dus die worden allemaal bewaard.
             require_complete=False,
         )
         missing.extend(function_missing)
@@ -2818,14 +2820,13 @@ def teacher_module(request, case_id, module_id):
                     selected_registration.status = ModuleResponse.Status.PUBLISHED
                     registration_fields.append("status")
                 selected_registration.save(update_fields=registration_fields)
-                if action == "publish":
-                    bump_base_version()
                 audit(request, "registration.saved", selected_registration, observations_added=(
                     len(form_result.added_observations) if form_result else 0
                 ))
                 if action == "publish":
                     audit(request, "base_dossier.updated", module, applied_registration=selected_registration.pk)
                     if announce_base_version():
+                        bump_base_version()
                         messages.success(request, "Registratie gepubliceerd. Kies in de casus of studentversies de nieuwe voorinvulling krijgen.")
                         return redirect("dossier:teacher_case", case_id=case.id)
                     messages.success(request, "Registratie gepubliceerd als voorinvulling voor studenten.")
@@ -2840,10 +2841,6 @@ def teacher_module(request, case_id, module_id):
             selected_registration is not None and (missing or (form_result and form_result.errors))
         ):
             return registration_redirect(selected_registration)
-    if auto_created is not None and request.method == "GET":
-        # De bij een eerste bezoek aangemaakte conceptregistratie: toon haar eigen URL.
-        # Een POST blijft op de huidige URL om foutieve invoer te kunnen her tonen.
-        return registration_redirect(auto_created)
     function_forms = prepare_function_forms(function_snapshots, source_data, active_form_key=active_form_key)
     for function in function_forms:
         function["active"] = function["id"] == selected_function_id
