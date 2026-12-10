@@ -88,6 +88,7 @@ from .services import (
     detach_module_responses,
     ensure_default_templates,
     module_schema,
+    new_base_registration,
     new_registration,
     pending_student_base_data_version,
     propagate_case_changes,
@@ -2296,10 +2297,149 @@ def teacher_module(request, case_id, module_id):
     active_form_key = request.POST.get("form") or request.GET.get("form")
     if request.method == "POST":
         module = Module.objects.select_for_update().get(pk=module.pk)
-    schema = module_schema(module)
+    # Docent-basisregistraties: registraties van de docent op dit moduleonderdeel,
+    # zonder studentcasus. De docent kiest er één via ?registratie=; zonder keuze
+    # blijft het klassieke basisdossier (base_data) het bewerkingsscherm.
+    basis_registrations = list(
+        module.responses.filter(student_case__isnull=True).select_related("created_by", "updated_by")
+    )
+    registratie_id = request.POST.get("registratie") or request.GET.get("registratie")
+    selected_registration = None
+    if registratie_id:
+        # Het studentdossierscherm posts dezelfde parameters met een
+        # studentregistratie-id; ids die geen docentregistratie van deze module
+        # treffen, betekenen hier "geen basisregistratie gekozen".
+        selected_registration = next(
+            (item for item in basis_registrations if str(item.pk) == str(registratie_id)),
+            None,
+        )
+    registration_locked = bool(
+        selected_registration
+        and selected_registration.status == ModuleResponse.Status.PUBLISHED
+    )
+
+    def registration_redirect(registration):
+        params = {}
+        if registration is not None:
+            params["registratie"] = registration.id
+        if selected_function_id is not None:
+            params["function"] = selected_function_id
+        query_string = urlencode(params)
+        return redirect(f"{request.path}?{query_string}" if query_string else request.path)
+
+    def registration_datum(registration, waarde, naam=None):
+        """Zet de docentkeuze-datum/-tijd en optioneel de eigen naam van de
+        registratie; een lege datum betekent dat de aanmaakdatum toonbaar blijft."""
+        waarde = (waarde or "").strip()
+        if not waarde:
+            registration.registratie_date = None
+        else:
+            try:
+                parsed = datetime.fromisoformat(waarde)
+            except ValueError:
+                return False
+            registration.registratie_date = (
+                timezone.make_aware(parsed) if timezone.is_naive(parsed) else parsed
+            )
+        update_fields = ["registratie_date", "updated_at"]
+        if naam is not None:
+            registration.registratie_naam = naam.strip()[:180]
+            update_fields.append("registratie_naam")
+        registration.save(update_fields=update_fields)
+        return True
+
+    def apply_function_data_to_base(function_data):
+        """Schrijf function_data naar base_data en kondig een nieuwe voorinvulling
+        aan bij actieve studentversies. Geeft True terug als de studentkeuze-noodzaak."""
+        base_data_changed = module.base_data != function_data
+        module.base_data = function_data
+        update_fields = ["base_data"]
+        has_active_students = case.student_cases.filter(
+            status=StudentCase.Status.ACTIVE
+        ).exists()
+        if base_data_changed and has_active_students:
+            configuration = dict(module.configuration or {})
+            version = configuration.get(STUDENT_BASE_DATA_VERSION, 0)
+            if type(version) is not int or version < 0:
+                version = 0
+            configuration[STUDENT_BASE_DATA_VERSION] = version + 1
+            module.configuration = configuration
+            update_fields.append("configuration")
+        module.save(update_fields=update_fields)
+        return base_data_changed and has_active_students
+
+    schema = (
+        selected_registration.schema
+        if selected_registration is not None
+        else module_schema(module)
+    )
+    source_data = (
+        selected_registration.data
+        if selected_registration is not None
+        else module.base_data
+    )
     form_result = None
     if request.method == "POST":
         action = request.POST.get("action", "save")
+        if action == "new":
+            registration = new_base_registration(module, author=request.user)
+            messages.success(request, "Nieuwe basisregistratie aangemaakt; de huidige voorinvulling is overgenomen.")
+            return registration_redirect(registration)
+        if selected_registration is not None:
+            registration = selected_registration
+            is_published = registration.status == ModuleResponse.Status.PUBLISHED
+            if action == "delete":
+                if is_published:
+                    messages.error(request, "Een gepubliceerde registratie kan niet verwijderd worden. Zet haar eerst terug naar concept.")
+                    return registration_redirect(registration)
+                registration.delete()
+                messages.success(request, "Registratie verwijderd.")
+                remaining = [item for item in basis_registrations if item.pk != registration.pk]
+                return registration_redirect(remaining[-1] if remaining else None)
+            if action == "copy":
+                kopie = new_base_registration(module, author=request.user)
+                kopie.data = deepcopy(registration.data)
+                kopie.save(update_fields=["data", "updated_at"])
+                messages.success(request, "Nieuwe registratie aangemaakt met de gegevens van deze registratie.")
+                return registration_redirect(kopie)
+            if action == "unpublish":
+                if not is_published:
+                    messages.error(request, "Deze registratie is nog niet gepubliceerd.")
+                else:
+                    registration.status = ModuleResponse.Status.CONCEPT
+                    registration.updated_by = request.user
+                    registration.save(update_fields=["status", "updated_by", "updated_at"])
+                    messages.success(request, "Registratie teruggezet naar concept. Je kunt haar weer bewerken.")
+                return registration_redirect(registration)
+            if action == "save_date":
+                if not registration_datum(registration, request.POST.get("registratie_datum"), request.POST.get("registratie_naam")):
+                    messages.error(request, "De gekozen datum is ongeldig.")
+                else:
+                    messages.success(request, "Datum van de registratie bijgewerkt.")
+                return registration_redirect(registration)
+            if action == "publish" and not (
+                set(request.POST) - {
+                    "csrfmiddlewaretoken", "module", "function", "form",
+                    "registratie", "action", "versie", "registratie_datum", "registratie_naam",
+                }
+            ):
+                if is_published:
+                    messages.error(request, "Deze registratie is al gepubliceerd.")
+                else:
+                    if request.POST.get("registratie_datum") is not None and not registration_datum(
+                        registration, request.POST.get("registratie_datum"), request.POST.get("registratie_naam")
+                    ):
+                        messages.error(request, "De gekozen datum is ongeldig.")
+                        return registration_redirect(registration)
+                    registration.status = ModuleResponse.Status.PUBLISHED
+                    registration.updated_by = request.user
+                    registration.save(update_fields=["status", "updated_by", "updated_at"])
+                    if apply_function_data_to_base(registration.data):
+                        audit(request, "base_dossier.updated", module, published_registration=registration.pk)
+                        messages.success(request, "Registratie gepubliceerd. Kies in de casus of studentversies de nieuwe voorinvulling krijgen.")
+                        return redirect("dossier:teacher_case", case_id=case.id)
+                    messages.success(request, "Registratie gepubliceerd en toegepast als voorinvulling.")
+                return registration_redirect(registration)
         observation_key = action.split(":", 1)[1] if action.startswith("add_observation:") else None
         function_observation_keys = {
             f"{snapshot.id}_{form.get('id', form.get('position', 0))}_{question.get('id', question.get('position', 0))}"
@@ -2314,9 +2454,9 @@ def teacher_module(request, case_id, module_id):
         }
         module_observation_action = observation_key in module_observation_keys
         if function_observation_action:
-            data, missing = module.base_data, []
+            data, missing = source_data, []
         else:
-            form_result = parse_module_form(request.POST, schema, module.base_data, edit_readonly=True)
+            form_result = parse_module_form(request.POST, schema, source_data, edit_readonly=True)
             if form_result.errors:
                 messages.error(request, "Controleer de gemarkeerde velden. Je wijzigingen zijn nog niet bewaard.")
             data = form_result.data if not form_result.errors else None
@@ -2324,47 +2464,73 @@ def teacher_module(request, case_id, module_id):
                 missing = []
             else:
                 data, missing = (
-                    parsed_module_data(request, schema, module.base_data)
+                    parsed_module_data(request, schema, source_data)
                     if data is not None else (None, [])
                 )
         function_data, function_missing = parsed_function_data(
             request, function_snapshots,
-            data if data is not None else module.base_data,
+            data if data is not None else source_data,
             function_id=selected_function_id,
             form_key=active_form_key,
             require_complete=False,
         )
         missing.extend(function_missing)
         if function_observation_action:
-            data = module.base_data
-        if not missing and data is not None and function_data is not None:
-            base_data_changed = module.base_data != function_data
-            module.base_data = function_data
-            update_fields = ["base_data"]
-            has_active_students = case.student_cases.filter(
-                status=StudentCase.Status.ACTIVE
-            ).exists()
-            if base_data_changed and has_active_students:
-                configuration = dict(module.configuration or {})
-                version = configuration.get(STUDENT_BASE_DATA_VERSION, 0)
-                if type(version) is not int or version < 0:
-                    version = 0
-                configuration[STUDENT_BASE_DATA_VERSION] = version + 1
-                module.configuration = configuration
-                update_fields.append("configuration")
-            module.save(update_fields=update_fields)
+            data = source_data
+        if selected_registration is not None and (
+            action in {"save", "publish"}
+            or action.startswith("add_observation:")
+        ):
+            if registration_locked:
+                messages.error(request, "Deze registratie is gepubliceerd en kan niet meer bewerkt worden. Zet haar eerst terug naar concept.")
+                return registration_redirect(selected_registration)
+            if not missing and data is not None and function_data is not None:
+                if not registration_datum(selected_registration, request.POST.get("registratie_datum"), request.POST.get("registratie_naam")):
+                    messages.error(request, "De gekozen datum is ongeldig; de registratie is niet bewaard.")
+                    return registration_redirect(selected_registration)
+                registration_changed = selected_registration.data != function_data
+                selected_registration.data = function_data
+                registration_fields = ["data", "registratie_date", "updated_at"]
+                if registration_changed or action == "publish":
+                    selected_registration.updated_by = request.user
+                    registration_fields.append("updated_by")
+                    if registration_changed:
+                        selected_registration.revision += 1
+                        registration_fields.append("revision")
+                if action == "publish":
+                    selected_registration.status = ModuleResponse.Status.PUBLISHED
+                    registration_fields.append("status")
+                selected_registration.save(update_fields=registration_fields)
+                audit(request, "registration.saved", selected_registration, observations_added=(
+                    len(form_result.added_observations) if form_result else 0
+                ))
+                if action == "publish":
+                    if apply_function_data_to_base(function_data):
+                        audit(request, "base_dossier.updated", module, applied_registration=selected_registration.pk)
+                        messages.success(request, "Registratie gepubliceerd. Kies in de casus of studentversies de nieuwe voorinvulling krijgen.")
+                        return redirect("dossier:teacher_case", case_id=case.id)
+                    messages.success(request, "Registratie gepubliceerd en toegepast als voorinvulling.")
+                else:
+                    messages.success(request, "Registratie bewaard.")
+                return registration_redirect(selected_registration)
+            if missing:
+                messages.error(request, f"Controleer de gemarkeerde velden: {', '.join(missing)}.")
+        elif not missing and data is not None and function_data is not None:
+            needs_choice = apply_function_data_to_base(function_data)
             audit(request, "base_dossier.updated", module, observations_added=(
                 len(form_result.added_observations) if form_result else 0
             ))
-            if base_data_changed and has_active_students:
+            if needs_choice:
                 messages.success(request, "Basisdossier bijgewerkt. Kies in de casus of studentversies de nieuwe voorinvulling krijgen.")
                 return redirect("dossier:teacher_case", case_id=case.id)
             messages.success(request, "Basisdossier bijgewerkt. Nieuwe studenten starten met deze gegevens.")
         elif missing:
             messages.error(request, f"Controleer de gemarkeerde velden: {', '.join(missing)}.")
-        if not missing and (form_result is None or not form_result.errors):
-            return redirect("dossier:teacher_module", case_id=case.id, module_id=module.id)
-    function_forms = prepare_function_forms(function_snapshots, module.base_data, active_form_key=active_form_key)
+        if not missing and (form_result is None or not form_result.errors) and not (
+            selected_registration is not None and (missing or (form_result and form_result.errors))
+        ):
+            return registration_redirect(selected_registration)
+    function_forms = prepare_function_forms(function_snapshots, source_data, active_form_key=active_form_key)
     for function in function_forms:
         function["active"] = function["id"] == selected_function_id
     active_form_key = next(
@@ -2374,13 +2540,17 @@ def teacher_module(request, case_id, module_id):
     return render(request, "dossier/teacher_base_module.html", {
         "case": case, "module": module,
         "fields": prepare_schema_fields(
-            schema, form_result.display_data if form_result else module.base_data, edit_readonly=True,
+            schema, form_result.display_data if form_result else source_data, edit_readonly=True,
             errors=form_result.errors if form_result else None,
             pending_observations=form_result.pending_observations if form_result else None,
         ),
         "function_forms": function_forms,
         "selected_function_id": selected_function_id,
         "active_form_key": active_form_key,
+        "basis_registrations": basis_registrations,
+        "selected_registration": selected_registration,
+        "registration_locked": registration_locked,
+        "registration_unlocked": not registration_locked,
         "answerable_fields": any(
             item["type"] not in {"image", "link", "info", "unknown"}
             for item in schema

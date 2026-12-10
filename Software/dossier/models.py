@@ -767,8 +767,14 @@ class ModuleResponse(models.Model):
         CONCEPT = "concept", "Concept"
         PUBLISHED = "published", "Gepubliceerd"
 
+    # Docent-basisregistraties hangen aan het moduleonderdeel zonder
+    # studentcasus; studentregistraties altijd met een studentcasus.
     student_case = models.ForeignKey(
-        StudentCase, on_delete=models.CASCADE, related_name="module_responses"
+        StudentCase,
+        on_delete=models.CASCADE,
+        related_name="module_responses",
+        null=True,
+        blank=True,
     )
     source_template_id_snapshot = models.PositiveIntegerField(
         null=True, blank=True, editable=False
@@ -816,6 +822,12 @@ class ModuleResponse(models.Model):
         null=True,
         blank=True,
     )
+    # Door de docent gekozen datum en tijd van deze registratie; leeg betekent
+    # dat de aanmaakdatum getoond wordt.
+    registratie_date = models.DateTimeField(null=True, blank=True)
+    # Optionele eigen naam van de docent voor deze registratie; leeg betekent
+    # dat de maker in de registratienaam getoond wordt.
+    registratie_naam = models.CharField(max_length=180, blank=True)
     revision = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(auto_now=True)
@@ -827,13 +839,19 @@ class ModuleResponse(models.Model):
     def author_name(self):
         if self.created_by:
             return user_display_label(self.created_by)
-        if self.student_case.work_group_id is not None:
+        if self.student_case_id is not None and self.student_case.work_group_id is not None:
             return "Groep"
         return "Onbekend"
 
     @property
     def display_name(self):
-        return f"{self.author_name} – {timezone.localtime(self.created_at):%d-%m-%Y %H:%M}"
+        # Een concept registratie toont dat in de naam; een gepubliceerde niet.
+        naam = self.registratie_naam or self.author_name
+        datum = self.registratie_date or self.created_at
+        text = f"{naam} – {timezone.localtime(datum):%d-%m-%Y %H:%M}"
+        if self.status == self.Status.CONCEPT:
+            text = f"{text} (concept)"
+        return text
 
     @property
     def module_key(self):

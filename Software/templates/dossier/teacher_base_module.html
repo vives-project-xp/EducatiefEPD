@@ -2,10 +2,41 @@
 {% load static epd_filters %}
 {% block title %}{{ module.title }} | Basisdossier{% endblock %}
 {% block content %}
-<main class="teacher-shell narrow"><header class="page-bar"><div><p class="eyebrow">Basisdossier · {{ case.patient.name }}</p><h1>{{ module.title }}</h1></div><a class="back" href="{% url 'dossier:teacher_case' case.id %}">← Casus</a></header>
+<main class="teacher-shell narrow"><header class="page-bar"><div><p class="eyebrow">{% if selected_registration %}Basisregistratie{% else %}Basisdossier{% endif %} · {{ case.patient.name }}</p><h1>{{ module.title }}</h1></div><a class="back" href="{% url 'dossier:teacher_case' case.id %}">← Casus</a></header>
   {% if module.instructions %}<div class="module-instructions">{{ module.instructions|rich_html }}</div>{% endif %}
-  <p class="muted">Voorinvullen is optioneel. Je mag velden en volledige modules leeg laten, ook bij publicatie. Een * geeft een verplicht veld voor studenten aan.</p>
-  <form method="post" class="module-form base-dossier-form" enctype="multipart/form-data" data-save-error="{% if missing or form_result.errors %}true{% else %}false{% endif %}">{% csrf_token %}<input type="hidden" name="module" value="{{ module.id }}"><input type="hidden" name="function" value="{{ selected_function_id|default:'' }}"><input type="hidden" name="form" value="{{ active_form_key|default:'' }}">{% include 'dossier/_dynamic_fields.html' with locked=False %}{% if function_forms %}<div class="base-dossier-functions">
+  <div class="base-registration-bar">
+    <form method="get" class="registration-select-form">
+      {% if selected_function_id %}<input type="hidden" name="function" value="{{ selected_function_id }}">{% endif %}
+      <label for="basis_registratie_keuze">Registratie</label>
+      <select id="basis_registratie_keuze" name="registratie" onchange="this.form.submit()">
+        <option value="">Basisdossier (voorinvulling)</option>
+        {% for registratie in basis_registrations %}
+        <option value="{{ registratie.id }}"{% if selected_registration and registratie.id == selected_registration.id %} selected{% endif %}>{{ registratie.display_name }}{% if registratie.status == 'published' %}{% endif %}</option>
+        {% endfor %}
+      </select>
+    </form>
+    <form method="post" class="registration-actions">
+      {% csrf_token %}
+      <input type="hidden" name="module" value="{{ module.id }}">
+      {% if selected_function_id %}<input type="hidden" name="function" value="{{ selected_function_id }}">{% endif %}
+      {% if selected_registration %}
+      <input type="hidden" name="registratie" value="{{ selected_registration.id }}">
+      <button class="secundary button" type="submit" name="action" value="copy" title="Maakt een nieuw concept met de invulling van de getoonde registratie">Nieuw concept uit deze registratie</button>
+      {% endif %}
+      <button class="primary button" type="submit" name="action" value="new">＋ Nieuwe registratie</button>
+    </form>
+  </div>
+  {% if selected_registration %}<p class="muted">Bewerk hier een basisregistratie van de docent. Met <strong>Publiceren</strong> wordt deze inhoud het basisdossier (voorinvulling) voor studenten.</p>{% else %}<p class="muted">Voorinvullen is optioneel. Je mag velden en volledige modules leeg laten, ook bij publicatie. Een * geeft een verplicht veld voor studenten aan.</p>{% endif %}
+  <form method="post" class="module-form base-dossier-form" enctype="multipart/form-data" data-save-error="{% if missing or form_result.errors %}true{% else %}false{% endif %}">{% csrf_token %}<input type="hidden" name="module" value="{{ module.id }}"><input type="hidden" name="function" value="{{ selected_function_id|default:'' }}"><input type="hidden" name="form" value="{{ active_form_key|default:'' }}">{% if selected_registration %}<input type="hidden" name="registratie" value="{{ selected_registration.id }}">
+  <div class="registratie-datum-veld">
+    <span class="registratie-veld"><label for="id_registratie_naam">Naam</label> <input type="text" id="id_registratie_naam" name="registratie_naam" value="{{ selected_registration.registratie_naam }}" maxlength="180" placeholder="{{ selected_registration.author_name }}"></span>
+    <span class="registratie-veld"><label for="id_registratie_datum">Datum en tijd</label> <input type="datetime-local" id="id_registratie_datum" name="registratie_datum" value="{{ selected_registration.registratie_date|date:'Y-m-d\TH:i' }}"></span>
+    <span class="muted">Status: {{ selected_registration.get_status_display }}. Laat leeg om de maker en aanmaakdatum te tonen.</span>
+  </div>
+  {% endif %}
+  {% include 'dossier/_dynamic_fields.html' with locked=registration_locked inline_save=False %}
+  {% if function_forms %}
+    <div class="base-dossier-functions">
     {% if function_forms|length > 1 or function_forms.0.forms|length > 1 %}
     <nav class="selection-list function-selection" aria-label="Functies" data-selection-list>
       <p class="eyebrow">Functies</p>
@@ -27,7 +58,18 @@
       </ul>
     </nav>
     {% endif %}
-    <div class="function-viewers">{% include 'dossier/_function_snapshots.html' with locked=False function_save=True hide_form_navigation=True %}</div>
-  </div>{% endif %}{% if not fields and not function_forms %}<p class="empty-state">Er zijn nog geen functies toegevoegd.</p>{% endif %}</form>
+    <div class="function-viewers">{% include 'dossier/_function_snapshots.html' with locked=registration_locked function_save=False hide_form_navigation=True %}</div>
+  </div>{% endif %}{% if not fields and not function_forms %}<p class="empty-state">Er zijn nog geen functies toegevoegd.</p>{% endif %}
+  {% if selected_registration %}<div class="form-actions registration-actions">
+    {% if registration_locked %}
+    <p class="muted">Deze registratie is gepubliceerd en kan niet meer bewerkt worden. Zet haar eerst terug naar concept.</p>
+    <button class="outline button" type="submit" name="action" value="save_date" formnovalidate>Datum bewaren</button>
+    <button class="secundary button" type="submit" name="action" value="unpublish" formnovalidate>Terug naar concept</button>
+    {% else %}
+    <button class="primary button" type="submit" name="action" value="save" formnovalidate>Concept bewaren</button>
+    <button class="secundary button" type="submit" name="action" value="publish">Publiceren</button>
+    <button class="outline button danger" type="submit" name="action" value="delete" formnovalidate onclick="return confirm('Deze registratie definitief verwijderen?')">Verwijderen</button>
+    {% endif %}
+  </div>{% endif %}</form>
 </main>
 {% endblock %}

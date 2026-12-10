@@ -404,6 +404,27 @@ def new_registration(student_case, module, *, author):
     return response
 
 
+def new_base_registration(module, *, author):
+    """Docent-basisregistratie: een registratie op een moduleonderdeel zonder
+
+    studentcasus. De docent beheert hiermee meerdere versies van de basis-
+    invulling; de gepubliceerde versie kan worden toegepast als voorinvulling
+    (base_data) voor studenten."""
+    with transaction.atomic():
+        response = ModuleResponse.objects.create(
+            student_case=None,
+            module=module,
+            created_by=author,
+            source_template_id_snapshot=module.source_template_id,
+        )
+        response.hydrate_from_source()
+        response.schema = module_schema(module)
+        response.data = deepcopy(module.base_data if isinstance(module.base_data, dict) else {})
+        response.source_data = deepcopy(response.data)
+        response.save()
+    return response
+
+
 def _filled(value):
     if isinstance(value, dict):
         return any(_filled(item) for item in value.values())

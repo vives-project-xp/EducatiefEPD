@@ -3443,6 +3443,58 @@ summary {
   gap: 8px;
 }
 
+.base-registration-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin: 14px 0;
+}
+
+.base-registration-bar .registration-select-form {
+  margin-bottom: 0;
+}
+
+.registratie-datum-veld {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  background: #f4f7fb;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.registratie-datum-veld input[type="date"],
+.registratie-datum-veld input[type="datetime-local"],
+.registratie-datum-veld input[type="text"] {
+  border: 1px solid #b8c2d0;
+  border-radius: 5px;
+  padding: 8px 10px;
+  background: #fff;
+  color: var(--ink);
+}
+
+.registratie-datum-veld .registratie-veld {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 100%;
+}
+
+.registratie-datum-veld .registratie-veld input {
+  flex: 1 1 180px;
+  min-width: 140px;
+}
+
+.registratie-datum-veld input[type="text"] {
+  flex: 1 1 180px;
+  min-width: 140px;
+}
+
 .module-group-title {
   margin: 16px 0 0;
 }
