@@ -3,7 +3,6 @@ import binascii
 import logging
 from copy import deepcopy
 from datetime import date, datetime, timedelta
-from decimal import Decimal, InvalidOperation
 import io
 import json
 import re
@@ -50,6 +49,7 @@ from .auth import EmergencyAdminAuthenticationForm, oidc_end_session_url
 from .function_types import FUNCTION_TYPES, get_function_type, is_display_only
 from .matrix import convert_base_values, empty_values, legacy_definition, normalize_definition, validate_values
 from .module_data import parse_module_form, validate_module_data
+from .numbers import normalize_number
 from .uploads import UploadRejected, accept_attribute, display_filename, store_answer_upload
 from .models import (
     Assignment,
@@ -562,9 +562,8 @@ def parsed_module_data(request, schema, current_data):
             has_value = bool(value)
             if has_value and field_type == FieldDefinition.FieldType.NUMBER:
                 try:
-                    if not Decimal(value).is_finite():
-                        raise InvalidOperation
-                except InvalidOperation:
+                    value = normalize_number(value)
+                except ValueError:
                     missing.append(f"{field['label']} (ongeldig getal)")
             elif has_value and field_type == FieldDefinition.FieldType.DATE:
                 try:
@@ -1086,9 +1085,8 @@ def parsed_function_data(
                     has_value = bool(value)
                     if field_type == "number" and has_value:
                         try:
-                            if not Decimal(value).is_finite():
-                                raise InvalidOperation
-                        except InvalidOperation:
+                            value = normalize_number(value)
+                        except ValueError:
                             missing.append(question.get("question", "Getal") + " (ongeldig getal)")
                     elif field_type == "date" and has_value:
                         try:
@@ -3027,7 +3025,8 @@ def teacher_review_assignment(request, student_case_id, submission_id):
         feedback=submission.feedback,
         reviewer=request.user,
     )
-    update_student_case_review_state(student_case)
+    # Het dossier wordt pas 'Beoordeeld' als de student het volledig indiende.
+    update_student_case_review_state(student_case, require_submitted=True)
     audit(request, "assignment.reviewed", submission, status=submission.status, round=review.round)
     messages.success(request, "Beoordeling opgeslagen.")
     return redirect("dossier:teacher_student_case", student_case_id=student_case.id)

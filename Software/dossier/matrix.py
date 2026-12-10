@@ -9,6 +9,8 @@ import re
 
 from django.core.exceptions import ValidationError
 
+from .numbers import NUMBER_ERROR, normalize_number
+
 MAX_ROWS, MAX_COLUMNS, MAX_CELLS = 100, 40, 2000
 MAX_PAYLOAD = 512_000
 TYPES = {"text", "long_text", "number", "date", "time", "datetime", "boolean", "checkbox", "select", "multiselect", "label"}
@@ -66,19 +68,15 @@ def normalize_value(value, spec, *, complete=False):
         raise ValidationError("De tekst is langer dan toegestaan.")
     if kind == "number":
         try:
-            normalized = value.replace(",", ".")
-            if not re.fullmatch(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)", normalized):
-                raise InvalidOperation
+            normalized = normalize_number(value)
             number = Decimal(normalized)
-            if not number.is_finite():
-                raise InvalidOperation
             if "min" in spec and number < Decimal(spec["min"]):
                 raise ValidationError(f"Minimum: {spec['min']}.")
             if "max" in spec and number > Decimal(spec["max"]):
                 raise ValidationError(f"Maximum: {spec['max']}.")
             return normalized
         except (InvalidOperation, ValueError):
-            raise ValidationError("Vul een getal in (komma of punt als decimaalteken, geen duizendtalscheiding).")
+            raise ValidationError(NUMBER_ERROR)
     if kind in {"date", "time", "datetime"}:
         # Local wall-clock values, like the existing dossier controls. No timezone conversion.
         patterns = {"date": r"\d{4}-\d{2}-\d{2}", "time": r"\d{2}:\d{2}(?::\d{2})?", "datetime": r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?"}
