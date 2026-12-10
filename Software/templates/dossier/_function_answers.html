@@ -1,0 +1,20 @@
+{% load epd_filters %}
+{% comment %}Alleen-lezen overzicht van functieantwoorden (views.function_answer_overview).{% endcomment %}
+{% for function in function_answers %}
+  <section class="function-answers" aria-label="{{ function.title }}">
+    <h4>{{ function.title }}</h4>
+    {% for form in function.forms %}
+      {% if form.show_title %}<h5>{{ form.title|default:"Naamloos formulier" }}</h5>{% endif %}
+      {% for field in form.fields %}
+        <div class="response-value"><strong>{{ field.label }}</strong>
+          {% if field.type == 'matrix' %}
+            {% include 'dossier/_matrix.html' with locked=True %}
+          {% elif field.type == 'observation' %}{{ field.value|render_observations }}
+          {% elif field.type == 'file' %}<a class="dossier-link" href="{{ field.value }}" target="_blank" rel="noopener">{{ field.filename|default:"Bestand openen" }}</a>
+          {% elif field.rendered_value %}<div class="rich-response">{{ field.rendered_value }}</div>
+          {% else %}<div class="plain-response">{{ field.value|format_field_value:field.display_type }}{% if field.unit %} {{ field.unit }}{% endif %}</div>{% endif %}
+        </div>
+      {% endfor %}
+    {% endfor %}
+  </section>
+{% endfor %}

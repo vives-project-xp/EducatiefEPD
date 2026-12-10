@@ -475,6 +475,35 @@ class CaseFunctionSnapshot(models.Model):
     class Meta:
         ordering = ["position", "id"]
 
+    def frozen(self):
+        """Gegevens voor ModuleResponse.function_definitions."""
+        return {
+            "id": self.id,
+            "source_function_id": self.source_function_id,
+            "title": self.title,
+            "kind": self.kind,
+            "position": self.position,
+            "definition": self.definition,
+        }
+
+
+class FrozenFunctionSnapshot:
+    """Alleen-lezen stand-in voor een CaseFunctionSnapshot uit
+    ModuleResponse.function_definitions; houdt het oorspronkelijke id, zodat de
+    antwoordsleutels {snapshot}_{formulier}_{vraag} blijven passen."""
+
+    active = True
+
+    def __init__(self, item):
+        item = item if isinstance(item, dict) else {}
+        self.id = item.get("id")
+        self.source_function_id = item.get("source_function_id")
+        self.title = item.get("title", "")
+        self.kind = item.get("kind", "")
+        self.position = item.get("position", 0)
+        definition = item.get("definition")
+        self.definition = definition if isinstance(definition, dict) else {}
+
 
 class FieldDefinition(models.Model):
     class FieldType(models.TextChoices):
@@ -793,6 +822,11 @@ class ModuleResponse(models.Model):
     position = models.PositiveIntegerField(default=0)
     data = models.JSONField(default=dict, blank=True)
     source_data = models.JSONField(default=dict, blank=True)
+    # Kopie van de functieformulieren (CaseFunctionSnapshot) waarop de student
+    # antwoordde, bewaard bij indienen en bij loskoppelen van een verwijderde
+    # module: zo blijven functieantwoorden leesbaar als de module of de functie
+    # later verandert of verdwijnt. Zie services.freeze_function_definitions.
+    function_definitions = models.JSONField(default=list, blank=True, editable=False)
     feedback = models.TextField(blank=True)
     feedback_at = models.DateTimeField(null=True, blank=True)
     feedback_by = models.ForeignKey(

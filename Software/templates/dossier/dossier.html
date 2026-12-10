@@ -152,7 +152,7 @@
                 <p class="muted">Je kunt onvolledige invoer bewaren. Velden met * zijn verplicht bij het indienen van het volledige dossier. Bewaren slaat ook ingevulde observaties op.</p>
               {% endif %}
               {% include 'dossier/_dynamic_fields.html' with locked=form_locked inline_save=False %}
-              {% include 'dossier/_function_snapshots.html' with locked=form_locked function_save=False %}
+              {% include 'dossier/_function_snapshots.html' with locked=functions_locked function_save=False %}
               {% if not student_case.locked and selected_registration.kind != 'information' %}
                 <div class="registration-actions registration-form-actions">
                   {% if selected_registration.status == 'published' %}

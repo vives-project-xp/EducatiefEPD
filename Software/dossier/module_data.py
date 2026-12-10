@@ -3,11 +3,11 @@
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
 import json
 
 from django.core.exceptions import PermissionDenied
 from .matrix import empty_values, validate_values
+from .numbers import NUMBER_ERROR, normalize_number
 
 
 def valid_observation(value):
@@ -71,10 +71,9 @@ def validate_module_data(schema, data, *, require_complete=False):
             if has_value:
                 if field_type == "number":
                     try:
-                        if not Decimal(value).is_finite():
-                            raise InvalidOperation
-                    except InvalidOperation:
-                        error = "Vul een geldig getal in."
+                        normalize_number(value)
+                    except ValueError:
+                        error = NUMBER_ERROR
                 elif field_type in {"date", "datetime"}:
                     try:
                         (date if field_type == "date" else datetime).fromisoformat(value)
@@ -175,6 +174,11 @@ def parse_module_form(post, schema, current_data, *, edit_readonly=False):
             raw = post.get(f"field_{key}", current_data.get(key, ""))
             display_data[key] = raw
             data[key] = raw.strip() if isinstance(raw, str) else raw
+            if field_type == "number" and data[key]:
+                try:
+                    data[key] = normalize_number(data[key])
+                except ValueError:
+                    pass  # validate_module_data meldt het ongeldige getal
 
     errors = validate_module_data(schema, data)
     for key, messages in pending_errors.items():
