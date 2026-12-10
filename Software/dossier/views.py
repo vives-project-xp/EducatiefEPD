@@ -2341,10 +2341,12 @@ def teacher_module(request, case_id, module_id):
             base_data_changed = module.base_data != function_data
             module.base_data = function_data
             update_fields = ["base_data"]
-            has_active_students = case.student_cases.filter(
-                status=StudentCase.Status.ACTIVE
+            # Alleen bestaande (niet-vergrendelde) registraties lopen vast op de
+            # oude voorinvulling; nieuwe registraties nemen die automatisch over.
+            has_active_registrations = module.responses.filter(
+                student_case__status=StudentCase.Status.ACTIVE
             ).exists()
-            if base_data_changed and has_active_students:
+            if base_data_changed and has_active_registrations:
                 configuration = dict(module.configuration or {})
                 version = configuration.get(STUDENT_BASE_DATA_VERSION, 0)
                 if type(version) is not int or version < 0:
@@ -2356,7 +2358,7 @@ def teacher_module(request, case_id, module_id):
             audit(request, "base_dossier.updated", module, observations_added=(
                 len(form_result.added_observations) if form_result else 0
             ))
-            if base_data_changed and has_active_students:
+            if base_data_changed and has_active_registrations:
                 messages.success(request, "Basisdossier bijgewerkt. Kies in de casus of studentversies de nieuwe voorinvulling krijgen.")
                 return redirect("dossier:teacher_case", case_id=case.id)
             messages.success(request, "Basisdossier bijgewerkt. Nieuwe studenten starten met deze gegevens.")

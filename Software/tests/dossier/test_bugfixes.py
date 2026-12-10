@@ -1,17 +1,18 @@
-"""Tests voor bugfix N2: een module met alleen invulbare functies krijgt
-kind FORM, zodat de student Publiceren en Verwijderen ziet."""
+"""Tests voor bugfix N2 en N3: N2 geeft een module met alleen invulbare
+functies kind FORM; N3 toont de popup "Voorinvulling aangepast" alleen als
+er registraties van die module zijn."""
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from dossier.models import (
-    Case, Education, FunctionDefinition, LibraryTemplate,
+    Case, Education, FunctionDefinition, LibraryField, LibraryTemplate,
     LibraryTemplateFunction, ManagedForm, ManagedQuestion, Module,
     Patient, Profile, TeachingGroup,
 )
 from dossier.services import (
-    copy_template_to_case, new_registration,
+    STUDENT_BASE_DATA_VERSION, copy_template_to_case, new_registration,
     start_student_case,
 )
 
@@ -104,3 +105,55 @@ class FunctionOnlyModuleTests(BugfixTestBase):
         page = self.client.get(dossier_url, {"module": str(module.pk)})
         self.assertNotContains(page, "Publiceren")
         self.assertNotContains(page, "Verwijderen")
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+class BaseDataPopupTests(BugfixTestBase):
+    """N3: de keuzepopup "Voorinvulling aangepast" verschijnt alleen als er
+    registraties van die module zijn."""
+
+    def make_module(self):
+        template = LibraryTemplate.objects.create(
+            title="Voorinvullingmodule", category=LibraryTemplate.Category.MODULE,
+            education=self.education, created_by=self.teacher,
+        )
+        LibraryField.objects.create(
+            template=template, key="notitie", label="Notitie",
+            field_type="short_text",
+        )
+        return copy_template_to_case(template, self.case)
+
+    def test_base_data_change_without_registrations_does_not_prompt(self):
+        module = self.make_module()
+        start_student_case(self.case, self.student)  # actieve student, geen registratie
+        self.client.force_login(self.teacher)
+        module_url = reverse("dossier:teacher_module", args=[self.case.pk, module.pk])
+        result = self.client.post(module_url, {
+            "field_notitie": "Nieuwe voorinvulling", "action": "save",
+        })
+        self.assertRedirects(result, module_url, fetch_redirect_response=False)
+        module.refresh_from_db()
+        self.assertEqual(module.base_data, {"notitie": "Nieuwe voorinvulling"})
+        self.assertNotIn(STUDENT_BASE_DATA_VERSION, module.configuration)
+        page = self.client.get(module_url)
+        self.assertContains(page, "Nieuwe studenten starten met deze gegevens")
+        case_page = self.client.get(reverse("dossier:teacher_case", args=[self.case.pk]))
+        self.assertNotContains(case_page, "Voorinvulling aangepast")
+
+    def test_base_data_change_with_registrations_still_prompts(self):
+        module = self.make_module()
+        student_case, _ = start_student_case(self.case, self.student)
+        new_registration(student_case, module, author=self.student)
+        self.client.force_login(self.teacher)
+        module_url = reverse("dossier:teacher_module", args=[self.case.pk, module.pk])
+        result = self.client.post(module_url, {
+            "field_notitie": "Nieuwe voorinvulling", "action": "save",
+        })
+        self.assertRedirects(
+            result, reverse("dossier:teacher_case", args=[self.case.pk])
+        )
+        module.refresh_from_db()
+        self.assertEqual(module.base_data, {"notitie": "Nieuwe voorinvulling"})
+        self.assertEqual(module.configuration[STUDENT_BASE_DATA_VERSION], 1)
+        case_page = self.client.get(reverse("dossier:teacher_case", args=[self.case.pk]))
+        self.assertContains(case_page, "Voorinvulling aangepast")
