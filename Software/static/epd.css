@@ -1573,8 +1573,12 @@ select {
   flex: 0 0 auto;
 }
 
+/* Een submodule (functie) krijgt een kleiner bolletje dan het onderdeel
+   zelf, zodat het niveau in de zijbalk zichtbaar blijft. */
 .nav-subitem .case-change-dot {
   margin-left: auto;
+  width: 6px;
+  height: 6px;
 }
 
 .teacher-grid {
