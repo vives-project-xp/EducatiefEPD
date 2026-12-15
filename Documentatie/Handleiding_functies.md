@@ -75,7 +75,8 @@ De editor groepeert veldtypen als **Interactief** of **Informatief**.
 
 | Veld type | Gebruik |
 | --- | --- |
-| **Tekst** | Een vrij tekstantwoord. |
+| **Tekst** | Een kort antwoord in een klein invulvak op één regel, zonder opmaak, maximaal 500 tekens; bijvoorbeeld een naam of een kort gegeven. Je kunt er een eenheid aan toevoegen. |
+| **Tekstvak** | Een groot tekstvak met opmaak (vet, lijsten, …) voor een uitgebreid antwoord, zoals een verslag of observatie in woorden. |
 | **Getal** | Een numeriek antwoord; je kunt er een eenheid aan toevoegen, zoals `cm` of `kg`. Een komma of punt als decimaalteken mag (`1,5` of `1.5`); het EPD bewaart het getal met een punt. Duizendtalscheiding (`1.000`) en notaties zoals `1e3` worden geweigerd. |
 | **Datum** | Alleen een datum. |
 | **Datum en tijd** | Een datum met tijdstip. |
@@ -92,6 +93,11 @@ Andere bestanden, zoals `html` of `svg`, worden geweigerd; het EPD controleert
 ook de inhoud, niet alleen de extensie. Geüploade bestanden zijn alleen te
 openen voor aangemelde gebruikers. Afbeeldingen en `pdf` openen in de browser;
 andere bestanden worden gedownload.
+
+Vragen die vóór de invoering van **Tekstvak** als **Tekst** waren gemaakt, zijn
+omgezet naar **Tekstvak**, zodat bestaande antwoorden hun opmaak houden. Volstaat
+een kort antwoord, zet zo'n vraag dan zelf om naar **Tekst**. Een antwoord met
+opmaak wordt daarna als gewone tekst getoond.
 
 Er is in de huidige editor geen apart veldtype **Tijd**. Gebruik **Datum en
 tijd** voor een datum met tijdstip of **Observaties** om tijdstippen bij

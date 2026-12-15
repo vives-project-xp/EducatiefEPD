@@ -12,8 +12,8 @@ from .services import clean_html, prefill_source_data
 from .user_display import user_display_label
 
 from .models import (
-    Assignment, Case, Education, FieldDefinition, LibraryField, LibraryTemplate,
-    LibraryDossier, Module, ModuleField, Patient, TeachingGroup,
+    Assignment, Case, Education, FunctionDefinition, LibraryTemplate,
+    LibraryDossier, Patient, TeachingGroup,
 )
 
 
@@ -352,6 +352,9 @@ class LibraryDossierForm(RichTextCleanMixin, forms.ModelForm):
         existing_modules = [modules_by_id[module_id] for module_id in module_order]
         cleaned["existing_modules"] = existing_modules
         cleaned["existing_module_order"] = module_order
+        active_function_ids = set(
+            FunctionDefinition.objects.filter(deleted_at__isnull=True).values_list("id", flat=True)
+        )
         existing_titles = {module.title.casefold() for module in existing_modules}
         validated_modules = []
         titles = set()
@@ -379,82 +382,35 @@ class LibraryDossierForm(RichTextCleanMixin, forms.ModelForm):
             if category not in LibraryTemplate.Category.values:
                 self.add_error("new_modules", f"Module '{title}' heeft een ongeldig type.")
                 continue
-            fields = module.get("fields", [])
-            if not isinstance(fields, list):
-                self.add_error("new_modules", f"De velden van '{title}' zijn ongeldig.")
+            function_ids = module.get("function_ids", [])
+            if not isinstance(function_ids, list) or any(
+                type(function_id) is not int or function_id < 1 for function_id in function_ids
+            ):
+                self.add_error("new_modules", f"De functies van '{title}' zijn ongeldig.")
                 continue
-            validated_fields = []
-            invalid_module = False
-            for field_index, field in enumerate(fields):
-                if not isinstance(field, dict):
-                    self.add_error(
-                        "new_modules",
-                        f"Veld {field_index + 1} in '{title}' is ongeldig.",
-                    )
-                    invalid_module = True
-                    break
-                label = field.get("label", "").strip() if isinstance(field.get("label"), str) else ""
-                field_type = field.get("type")
-                if not label or len(label) > 180:
-                    self.add_error(
-                        "new_modules",
-                        f"Geef elk veld in '{title}' een naam van maximaal 180 tekens.",
-                    )
-                    invalid_module = True
-                    break
-                if field_type not in FieldDefinition.FieldType.values:
-                    self.add_error("new_modules", f"Veld '{label}' heeft een ongeldig veldtype.")
-                    invalid_module = True
-                    break
-                options = field.get("options", [])
-                rows = field.get("rows", [])
-                columns = field.get("columns", [])
-                if not all(isinstance(values, list) for values in (options, rows, columns)):
-                    self.add_error("new_modules", f"Keuzeopties of matrix van '{label}' is ongeldig.")
-                    invalid_module = True
-                    break
-                if any(
-                    not isinstance(value, str) or len(value) > 500
-                    for values in (options, rows, columns) for value in values
-                ):
-                    self.add_error("new_modules", f"Keuzeopties of matrix van '{label}' is ongeldig.")
-                    invalid_module = True
-                    break
-                options = [value.strip() for value in options if value.strip()]
-                rows = [value.strip() for value in rows if value.strip()]
-                columns = [value.strip() for value in columns if value.strip()]
-                if field_type == FieldDefinition.FieldType.SELECT and not options:
-                    self.add_error("new_modules", f"Voeg keuzeopties toe aan '{label}'.")
-                    invalid_module = True
-                    break
-                if field_type == FieldDefinition.FieldType.MATRIX and (not rows or not columns):
-                    self.add_error(
-                        "new_modules", f"Vul rijen en kolommen in voor matrixveld '{label}'."
-                    )
-                    invalid_module = True
-                    break
-                validated_fields.append({
-                    "label": label,
-                    "type": field_type,
-                    "help_text": field.get("help_text", "")[:280]
-                    if isinstance(field.get("help_text", ""), str) else "",
-                    "required": field.get("required") is True,
-                    "options": options,
-                    "rows": rows,
-                    "columns": columns,
-                })
-            if not invalid_module:
-                validated_modules.append({
-                    "title": title,
-                    "category": category,
-                    "description": clean_html(module.get("description", ""))
-                    if isinstance(module.get("description", ""), str) else "",
-                    "theme": module.get("theme", "")[:120]
-                    if isinstance(module.get("theme", ""), str) else "",
-                    "instructions": clean_html(module.get("instructions", ""))
-                    if isinstance(module.get("instructions", ""), str) else "",
-                    "fields": validated_fields,
-                })
+            if len(function_ids) != len(set(function_ids)):
+                self.add_error("new_modules", f"Selecteer '{title}' geen functie twee keer.")
+                continue
+            unknown_ids = [
+                function_id for function_id in function_ids if function_id not in active_function_ids
+            ]
+            if unknown_ids:
+                self.add_error(
+                    "new_modules",
+                    f"Kies voor '{title}' alleen bestaande, niet-verwijderde functies.",
+                )
+                continue
+            validated_modules.append({
+                "title": title,
+                "category": category,
+                "description": clean_html(module.get("description", ""))
+                if isinstance(module.get("description", ""), str) else "",
+                "theme": module.get("theme", "")[:120]
+                if isinstance(module.get("theme", ""), str) else "",
+                "instructions": clean_html(module.get("instructions", ""))
+                if isinstance(module.get("instructions", ""), str) else "",
+                "function_ids": function_ids,
+            })
         if not cleaned.get("existing_modules") and not validated_modules:
             self.add_error(
                 "existing_modules",
@@ -498,13 +454,6 @@ class TeachingGroupForm(forms.ModelForm):
                     "Verwijder eerst studenten van een andere opleiding uit deze lesgroep.",
                 )
         return cleaned_data
-
-
-class LibraryFieldForm(FieldConfigurationForm):
-    class Meta:
-        model = LibraryField
-        fields = ["label", "field_type", "help_text", "required", "position"]
-        labels = ModuleFieldForm.Meta.labels
 
 
 class ReviewForm(forms.Form):

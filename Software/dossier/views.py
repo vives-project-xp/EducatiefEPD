@@ -34,11 +34,8 @@ from .forms import (
     AssignmentForm,
     CaseForm,
     EducationForm,
-    LibraryFieldForm,
     LibraryDossierForm,
     LibraryTemplateForm,
-    ModuleFieldForm,
-    ModuleForm,
     FinalFeedbackForm,
     ModuleFeedbackForm,
     PatientForm,
@@ -46,7 +43,9 @@ from .forms import (
     TeachingGroupForm,
 )
 from .auth import EmergencyAdminAuthenticationForm, oidc_end_session_url
-from .function_types import FUNCTION_TYPES, get_function_type, is_display_only
+from .function_types import (
+    FUNCTION_TYPES, SHORT_TEXT_MAX_LENGTH, get_function_type, is_display_only, short_text_value,
+)
 from .matrix import convert_base_values, empty_values, legacy_definition, normalize_definition, validate_values
 from .module_data import parse_module_form, validate_module_data
 from .numbers import normalize_number
@@ -63,7 +62,6 @@ from .models import (
     LibraryDossierModule,
     FunctionDefinition,
     LibraryTemplateFunction,
-    LibraryField,
     LibraryTemplate,
     Module,
     ModuleResponse,
@@ -601,7 +599,8 @@ def prepare_function_forms(snapshots, data, selected_function_id=None, active_fo
                     "image": "image",
                     "link": "link",
                     "info": "info",
-                    "text": "long_text",
+                    "text": "text",
+                    "richText": "long_text",
                     "number": "number",
                     "date": "date",
                     "dateTime": "datetime-local",
@@ -650,6 +649,9 @@ def prepare_function_forms(snapshots, data, selected_function_id=None, active_fo
                     "explanation": question.get("explanation", ""),
                     "pending_observation": {},
                 }
+                if mapped_type == "text":
+                    item["value"] = short_text_value(value)
+                    item["max_length"] = SHORT_TEXT_MAX_LENGTH
                 if mapped_type == "file":
                     item["accept"] = accept_attribute(field_type)
                     if value:
@@ -1142,9 +1144,17 @@ def parsed_function_data(
                     elif field_type == "multipleChoice" and has_value:
                         if value not in question.get("options", []):
                             missing.append(question.get("question", "Meerkeuze") + " (ongeldige keuze)")
-                    if field_type == "text":
+                    if field_type == "richText":
                         value = clean_html(value)
                         has_value = bool(value.strip())
+                    elif field_type == "text":
+                        value = short_text_value(value)
+                        has_value = bool(value)
+                        if len(value) > SHORT_TEXT_MAX_LENGTH:
+                            missing.append(
+                                f"{question.get('question') or 'Tekst'} "
+                                f"(maximaal {SHORT_TEXT_MAX_LENGTH} tekens)"
+                            )
                 if require_complete and question.get("required") and not has_value:
                     missing.append(question.get("question", "Dit veld"))
                 function_data[key] = value
@@ -1193,7 +1203,7 @@ ANSWERLESS_FIELD_TYPES = {"image", "link", "info", "unknown"}
 
 # Vraagtypes in functieformulieren die de student invult (zie prepare_function_forms).
 FUNCTION_ANSWER_TYPES = {
-    "text", "number", "date", "dateTime", "time", "multipleChoice", "matrix",
+    "text", "richText", "number", "date", "dateTime", "time", "multipleChoice", "matrix",
     "observation", "observatie", "imageUpload", "fileUpload",
 }
 
@@ -2606,26 +2616,6 @@ def teacher_assignment_delete(request, case_id, assignment_id):
     )
     announce_case_changes(request, case)
     return redirect("dossier:teacher_case", case_id=case.id)
-
-
-@login_required
-def teacher_module_create(request, case_id):
-    require_teacher(request.user)
-    if not is_admin(request.user):
-        raise PermissionDenied
-    case = editable_case(request.user, case_id)
-    form = ModuleForm(request.POST or None, prefix="module")
-    if request.method == "POST" and form.is_valid():
-        module = form.save(commit=False)
-        module.case = case
-        module.save()
-        audit(request, "module.created", module)
-        messages.success(request, "Dossieronderdeel aangemaakt. Voeg nu de velden toe.")
-        announce_case_changes(request, case)
-        return redirect("dossier:teacher_module", case_id=case.id, module_id=module.id)
-    return render(request, "dossier/teacher_item_form.html", {
-        "form": form, "case": case, "title": "Dossieronderdeel toevoegen",
-    })
 
 
 @login_required
@@ -4170,28 +4160,20 @@ def library_dossier(request, dossier_id=None):
                 template=template,
                 position=position + offset,
             )
-            field_keys = set()
-            for field_position, field_data in enumerate(module_data["fields"]):
-                base_key = slugify(field_data["label"])[:65] or f"veld-{field_position + 1}"
-                key = base_key
-                suffix = 2
-                while key in field_keys:
-                    suffix_text = f"-{suffix}"
-                    key = f"{base_key[:80 - len(suffix_text)]}{suffix_text}"
-                    suffix += 1
-                field_keys.add(key)
-                LibraryField.objects.create(
+            selected_functions = list(
+                FunctionDefinition.objects.filter(
+                    id__in=module_data["function_ids"], deleted_at__isnull=True
+                ).order_by("id")
+            )
+            functions_by_id = {function.pk: function for function in selected_functions}
+            LibraryTemplateFunction.objects.bulk_create([
+                LibraryTemplateFunction(
                     template=template,
-                    label=field_data["label"],
-                    key=key,
-                    field_type=field_data["type"],
-                    help_text=field_data["help_text"],
-                    required=field_data["required"],
-                    position=field_position,
-                    options=field_data["options"],
-                    rows=field_data["rows"],
-                    columns=field_data["columns"],
+                    function=functions_by_id[function_id],
+                    position=function_position,
                 )
+                for function_position, function_id in enumerate(module_data["function_ids"])
+            ])
         sync_result = None
         if dossier:
             # Alleen de eigen casussen van wie bewaart veranderen mee (ook voor beheerders).
@@ -4212,7 +4194,9 @@ def library_dossier(request, dossier_id=None):
         "form": form,
         "title": "Dossiersjabloon bewerken" if dossier else "Nieuw dossiersjabloon",
         "dossier": dossier,
-        "field_types": FieldDefinition.FieldType.choices,
+        "available_functions": FunctionDefinition.objects.filter(
+            deleted_at__isnull=True
+        ).select_related("locked_by"),
         "module_categories": LibraryTemplate.Category.choices,
     })
 
@@ -4381,34 +4365,6 @@ def library_template(request, template_id=None):
 
 
 @login_required
-@transaction.atomic
-def library_field(request, template_id, field_id=None):
-    require_teacher(request.user)
-    templates = LibraryTemplate.objects.filter(status=LibraryTemplate.Status.ACTIVE)
-    if request.method == "POST":
-        templates = templates.select_for_update()
-    template = get_object_or_404(templates, id=template_id)
-    field = get_object_or_404(template.fields, id=field_id) if field_id else None
-    form = LibraryFieldForm(request.POST or None, instance=field, parent=template)
-    if request.method == "POST" and form.is_valid():
-        item = form.save(commit=False)
-        item.template = template
-        item.save()
-        template.version += 1
-        template.save(update_fields=["version", "updated_at"])
-        audit(request, "library_field.updated" if field else "library_field.created", item)
-        messages.success(
-            request,
-            "Templateveld bewaard.",
-        )
-        return redirect("dossier:library_detail", template_id=template.id)
-    return render(request, "dossier/field_editor.html", {
-        "form": form, "title": "Templateveld aanpassen" if field else "Templateveld toevoegen",
-        "library_item": template,
-    })
-
-
-@login_required
 @require_POST
 @transaction.atomic
 def library_archive(request, template_id):
@@ -4422,27 +4378,6 @@ def library_archive(request, template_id):
     audit(request, "library.archived", template)
     messages.success(request, "Onderdeel uit de bibliotheek verwijderd. Bestaande casuskopieën blijven behouden.")
     return redirect("dossier:library_list")
-
-
-@login_required
-@require_POST
-@transaction.atomic
-def library_field_delete(request, template_id, field_id):
-    require_teacher(request.user)
-    template = get_object_or_404(
-        LibraryTemplate.objects.select_for_update(),
-        id=template_id, status=LibraryTemplate.Status.ACTIVE,
-    )
-    field = get_object_or_404(template.fields, id=field_id)
-    audit(request, "library_field.deleted", field, label=field.label, template_id=template.id)
-    field.delete()
-    template.version += 1
-    template.save(update_fields=["version", "updated_at"])
-    messages.success(
-        request,
-        "Onderdeel verwijderd.",
-    )
-    return redirect("dossier:library_detail", template_id=template.id)
 
 
 MAX_DOCX_BYTES = 5 * 1024 * 1024

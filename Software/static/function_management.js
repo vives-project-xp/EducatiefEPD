@@ -974,10 +974,16 @@
         group.append(entry);
         return group;
       }
-      const input = node(question.fieldType === "text" ? "textarea" : "input", "managed-input");
-      if (question.fieldType !== "text") input.type = typeMap[question.fieldType] || "text";
-      if (question.fieldType === "text") input.rows = 5;
-      input.classList.add("js-tinymce");
+      // Tekst = klein invulvak; Tekstvak (richText) = groot opmaakvak.
+      const rich = question.fieldType === "richText";
+      const input = node(rich ? "textarea" : "input", "managed-input");
+      if (rich) {
+        input.rows = 5;
+        input.classList.add("js-tinymce");
+      } else {
+        input.type = typeMap[question.fieldType] || "text";
+        if (question.fieldType === "text") input.maxLength = 500;
+      }
       input.disabled = true;
       input.required = Boolean(question.required);
       return input;

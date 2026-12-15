@@ -10,9 +10,8 @@ from django.contrib.staticfiles.storage import staticfiles_storage
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
-from dossier.forms import LibraryFieldForm
 from dossier.matrix import (
-    convert_base_values, empty_values, fingerprint, legacy_definition,
+    convert_base_values, empty_values, legacy_definition,
     normalize_definition, normalize_value, validate_values,
 )
 from dossier.models import Assignment, AssignmentSubmission, Case, Education, LibraryDossier, LibraryDossierModule, LibraryField, LibraryTemplate, Module, ModuleField, ModuleResponse, Patient, Profile, StudentCase, TeachingGroup
@@ -156,7 +155,6 @@ class MatrixWorkflowTests(TestCase):
         new_registration(cls.other_case, cls.module, author=cls.other)
         cls.url = reverse("dossier:dossier", args=[cls.case.pk])
         cls.base_url = reverse("dossier:teacher_module", args=[cls.case.pk, cls.module.pk])
-        cls.field_url = reverse("dossier:library_field_edit", args=[cls.template.pk, cls.field.pk])
 
     def post_data(self, payload=None, **extra):
         return {"module": self.module.pk, "registratie": self.response.pk,
@@ -546,10 +544,5 @@ class MatrixWorkflowTests(TestCase):
 
     def test_unauthorized_source_and_foreign_module_posts_are_rejected(self):
         self.client.force_login(self.student)
-        self.assertEqual(self.client.post(self.field_url, self.edit_data()).status_code, 403)
         other_response = self.other_case.module_responses.get(module=self.module)
         self.assertEqual(self.client.post(self.url, self.post_data(registratie=other_response.pk)).status_code, 404)
-        self.client.force_login(self.teacher)
-        field = self.module.fields.get(key="sheet")
-        url = reverse("dossier:teacher_module_field_edit", args=[self.case.pk, self.module.pk, field.pk])
-        self.assertEqual(self.client.post(url, self.edit_data(field)).status_code, 403)

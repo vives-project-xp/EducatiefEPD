@@ -219,14 +219,16 @@ class LibrarySyncScopeTests(TestCase):
 
     # -- bug C: eigen casusvelden blijven -----------------------------------
     def add_own_field(self, case, module):
-        self.client.force_login(self.admin)
-        response = self.client.post(
-            reverse("dossier:teacher_module_field_create", args=[case.pk, module.pk]),
-            {"label": "Eigen veld", "field_type": "long_text", "help_text": "", "position": 5},
+        # De veldroute is verdwenen; de test maakt het eigen veld rechtstreeks aan
+        # zoals de view dat deed, inclusief het audit-event dat de view registreerde.
+        field = ModuleField.objects.create(
+            module=module, label="Eigen veld", key="eigen-veld",
+            field_type="long_text", help_text="", position=5,
         )
-        self.assertEqual(response.status_code, 302)
-        field = module.fields.get(label="Eigen veld")
-        self.assertFalse(field.from_library)
+        AuditEvent.objects.create(
+            actor=self.admin, action="module_field.created",
+            target_type="ModuleField", target_id=str(field.pk),
+        )
         return field
 
     def new_library_version(self, template):

@@ -21,6 +21,7 @@ from .models import (
     CaseFunctionSnapshot,
     FrozenFunctionSnapshot,
     ManagedForm,
+    ManagedQuestion,
     Module,
     ModuleField,
     ModuleResponse,
@@ -29,6 +30,12 @@ from .models import (
 from .matrix import legacy_definition
 
 STUDENT_BASE_DATA_VERSION = "student_base_data_version"
+
+# Vraagtypes in functieformulieren die de student invult (idem views.FUNCTION_ANSWER_TYPES).
+FUNCTION_ANSWER_TYPES = {
+    "text", "richText", "number", "date", "dateTime", "time", "multipleChoice", "matrix",
+    "observation", "observatie", "imageUpload", "fileUpload",
+}
 STUDENT_BASE_DATA_HANDLED_VERSION = "student_base_data_handled_version"
 STUDENT_BASE_DATA_APPROVED_VERSION = "student_base_data_approved_version"
 STUDENT_BASE_DATA_APPLIED_VERSION = "student_base_data_applied_version"
@@ -709,6 +716,14 @@ def initialize_student_case(student_case, case):
         submission.save()
 
 
+def _template_has_answerable_functions(template):
+    """Heeft een sjabloon minstens één functie met een vraag die de student invult?"""
+    return ManagedQuestion.objects.filter(
+        form__function__in=template.function_links.values("function_id"),
+        field_type__in=FUNCTION_ANSWER_TYPES,
+    ).exists()
+
+
 def _template_module_kind(template, fields):
     kind_map = {
         LibraryTemplate.Category.MODULE: Module.Kind.FORM,
@@ -716,7 +731,11 @@ def _template_module_kind(template, fields):
         LibraryTemplate.Category.MATRIX: Module.Kind.MATRIX,
     }
     kind = kind_map[template.category]
-    if template.category == LibraryTemplate.Category.MODULE and not fields:
+    if (
+        template.category == LibraryTemplate.Category.MODULE
+        and not fields
+        and not _template_has_answerable_functions(template)
+    ):
         kind = Module.Kind.INFORMATION
     return kind
 
