@@ -6,7 +6,7 @@ from django.db import migrations
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('dossier', '0030_moduleresponse_function_definitions'),
+        ('dossier', '0031_tekstvak_richtext'),
         ('dossier', '0031_registratie_tijd_en_naam'),
     ]
 

@@ -13,7 +13,7 @@ from .user_display import user_display_label
 
 from .models import (
     Assignment, Case, Education, FunctionDefinition, LibraryTemplate,
-    LibraryDossier, Patient, TeachingGroup,
+    LibraryDossier, Patient, TeachingGroup, Module, ModuleField, ModuleResponse
 )
 
 
