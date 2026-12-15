@@ -169,7 +169,7 @@ class LibraryFunctionSyncTests(TestCase):
         answer_key = f"{added_snapshot.id}_{added_form.id}_{added_question.id}"
         self.assertContains(
             student_page,
-            f'name="function_{answer_key}" rows="5" class="js-tinymce" ></textarea>',
+            f'name="function_{answer_key}" type="text" value="" maxlength="500"',
         )
         self.assertNotContains(student_page, "Bestaand antwoord")
 

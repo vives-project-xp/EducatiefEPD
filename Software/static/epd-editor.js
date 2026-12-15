@@ -96,18 +96,41 @@ document.addEventListener('DOMContentLoaded', () => {
     tinymce.init({...richTextConfig, selector: RICH_TEXT_SELECTOR});
   }
 
+  // Zijbalk van het dossier: elk onderdeel klapt los open of dicht; andere
+  // opengeklapte onderdelen blijven open, ook na het openen van een functie
+  // (bewaard per dossier in sessionStorage).
+  const navToggles = [...document.querySelectorAll('[data-nav-toggle]')]
+    .filter((button) => !button.dataset.navUrl);
+  const navStorageKey = `epd-open-nav:${browser.location.pathname}`;
+  const readOpenNav = () => {
+    try { return new Set(JSON.parse(sessionStorage.getItem(navStorageKey) || '[]')); }
+    catch (_) { return new Set(); }
+  };
+  const saveOpenNav = () => {
+    const open = navToggles
+      .filter((item) => item.getAttribute('aria-expanded') === 'true')
+      .map((item) => item.getAttribute('aria-controls'));
+    try { sessionStorage.setItem(navStorageKey, JSON.stringify(open)); } catch (_) {}
+  };
+  const setNavOpen = (button, open) => {
+    button.setAttribute('aria-expanded', open ? 'true' : 'false');
+    const panel = document.getElementById(button.getAttribute('aria-controls'));
+    if (panel) panel.hidden = !open;
+  };
+  const rememberedNav = readOpenNav();
+  navToggles.forEach((button) => {
+    if (rememberedNav.has(button.getAttribute('aria-controls'))) setNavOpen(button, true);
+  });
+  if (navToggles.length) saveOpenNav();
+
   document.querySelectorAll('[data-nav-toggle]').forEach((button) => {
     button.addEventListener('click', () => {
       if (button.dataset.navUrl) {
         browser.location.href = button.dataset.navUrl;
         return;
       }
-      const expanded = button.getAttribute('aria-expanded') === 'true';
-      document.querySelectorAll('[data-nav-toggle]').forEach((item) => {
-        item.setAttribute('aria-expanded', item === button && !expanded ? 'true' : 'false');
-        const panel = document.getElementById(item.getAttribute('aria-controls'));
-        if (panel) panel.hidden = item !== button || expanded;
-      });
+      setNavOpen(button, button.getAttribute('aria-expanded') !== 'true');
+      saveOpenNav();
     });
   });
 
