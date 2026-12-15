@@ -91,6 +91,7 @@ from .services import (
     freeze_function_definitions,
     function_definition,
     module_schema,
+    mark_student_case_changes,
     new_registration,
     pending_student_base_data_version,
     propagate_case_changes,
@@ -1330,7 +1331,7 @@ def dossier(request, case_id):
     unseen_module_ids = set(
         student_case.unseen_module_changes.values_list("module_id", flat=True)
     )
-    if selected and selected.module_id in unseen_module_ids:
+    if selected_key and selected and selected.module_id in unseen_module_ids:
         student_case.unseen_module_changes.filter(module_id=selected.module_id).delete()
         unseen_module_ids.remove(selected.module_id)
     module_ids_by_key = {entry.key: entry.module_id for entry in visible_entries}
@@ -2341,17 +2342,7 @@ def teacher_case_add_dossier(request, case_id):
     )
     modules = copy_library_dossier_to_case(dossier, case)
     audit(request, "case.dossier_added", dossier, case_id=case.id, module_count=len(modules))
-    # Module-dots for each newly added module on published cases
-    if case.status == Case.Status.PUBLISHED and modules:
-        from .models import UnseenModuleChange
-        UnseenModuleChange.objects.bulk_create(
-            [
-                UnseenModuleChange(student_case_id=sc_id, module=module)
-                for module in modules
-                for sc_id in StudentCase.objects.filter(case=case).values_list("id", flat=True)
-            ],
-            ignore_conflicts=True,
-        )
+    mark_student_case_changes(case, modules, added_functions=True)
     messages.success(
         request,
         f"Dossiersjabloon '{dossier.title}' toegepast: {len(modules)} modules gecontroleerd "

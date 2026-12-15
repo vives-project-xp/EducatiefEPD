@@ -66,6 +66,50 @@ def client_ip(request):
     return (forwarded.split(",")[0].strip() if forwarded else request.META.get("REMOTE_ADDR")) or None
 
 
+def mark_student_case_changes(case, modules=(), *, added_functions=False):
+    if case.status != Case.Status.PUBLISHED:
+        return
+
+    student_case_ids = list(
+        StudentCase.objects.filter(case=case).values_list("pk", flat=True)
+    )
+    if not student_case_ids:
+        return
+
+    StudentCase.objects.filter(pk__in=student_case_ids).update(
+        has_unseen_case_changes=True
+    )
+    modules = list(modules)
+    UnseenModuleChange.objects.bulk_create(
+        [
+            UnseenModuleChange(student_case_id=student_case_id, module=module)
+            for student_case_id in student_case_ids
+            for module in modules
+        ],
+        ignore_conflicts=True,
+    )
+    if added_functions:
+        snapshot_ids = [
+            snapshot_id
+            for module in modules
+            for snapshot_id in module.function_snapshots.filter(active=True).values_list(
+                "pk", flat=True
+            )
+        ]
+        UnseenFunctionChange.objects.bulk_create(
+            [
+                UnseenFunctionChange(
+                    student_case_id=student_case_id,
+                    snapshot_id=snapshot_id,
+                    change_type=UnseenFunctionChange.ChangeType.ADDED,
+                )
+                for student_case_id in student_case_ids
+                for snapshot_id in snapshot_ids
+            ],
+            ignore_conflicts=True,
+        )
+
+
 def audit(request, action, target, **details):
     AuditEvent.objects.create(
         actor=request.user if request.user.is_authenticated else None,
@@ -86,17 +130,14 @@ def audit(request, action, target, **details):
         case = getattr(module, "case", None)
     if case is None and action == "case.dossier_added":
         case = Case.objects.filter(pk=details.get("case_id")).first()
-    if case and case.status == Case.Status.PUBLISHED:
-        student_cases = StudentCase.objects.filter(case=case)
-        student_cases.update(has_unseen_case_changes=True)
-        if module is not None:
-            UnseenModuleChange.objects.bulk_create(
-                [
-                    UnseenModuleChange(student_case_id=student_case_id, module=module)
-                    for student_case_id in student_cases.values_list("pk", flat=True)
-                ],
-                ignore_conflicts=True,
-            )
+    if case:
+        mark_student_case_changes(
+            case,
+            [module] if module is not None else (),
+            added_functions=(
+                module is not None and action in {"case.template_added", "module.created"}
+            ),
+        )
 
 
 def legacy_schema(module):
@@ -1070,10 +1111,17 @@ def synchronize_template_function_snapshots(template, module):
         else:
             new_snapshots.append(CaseFunctionSnapshot(module=module, **values))
 
+    new_function_ids = [snapshot.source_function_id for snapshot in new_snapshots]
     CaseFunctionSnapshot.objects.bulk_create(new_snapshots)
-    added_snapshot_ids = reactivated_snapshot_ids + [
-        snapshot.pk for snapshot in new_snapshots
-    ]
+    if new_function_ids:
+        new_snapshot_ids = CaseFunctionSnapshot.objects.filter(
+            module=module,
+            active=True,
+            source_function_id__in=new_function_ids,
+        ).values_list("pk", flat=True)
+    else:
+        new_snapshot_ids = ()
+    added_snapshot_ids = reactivated_snapshot_ids + list(new_snapshot_ids)
 
     # Bolletje per nieuwe of gewijzigde functie, voor elke studentversie van een
     # gepubliceerde casus. Een verwijderde functie verdwijkt uit de zijbalk; het
@@ -1180,6 +1228,7 @@ def synchronize_dossier_additions_to_cases(dossier, previous_template_ids, *, ow
                 module.configuration = configuration
                 module.save(update_fields=["configuration"])
         added_to_case = 0
+        added_modules = []
         for entry in added_entries:
             existing_module = case.modules.filter(source_template=entry.template).first()
             if existing_module:
@@ -1195,12 +1244,16 @@ def synchronize_dossier_additions_to_cases(dossier, previous_template_ids, *, ow
                     ])
                 continue
             # De eigenaar voegde het onderdeel zelf toe: de kopie volgt meteen de
-            # actuele bibliotheekversie, dus er volgt geen wijzigingsvenster.
-            copy_template_to_case(entry.template, case, source_dossier=dossier)
+            # actuele bibliotheekversie, dus er volgt geen wijzigingsvenster. Wel
+            # krijgt iedere bestaande studentversie een bolletje op dit onderdeel.
+            added_modules.append(
+                copy_template_to_case(entry.template, case, source_dossier=dossier)
+            )
             added_to_case += 1
         if added_to_case:
             result.added_modules += added_to_case
             result.changed_cases.append(case)
+            mark_student_case_changes(case, added_modules, added_functions=True)
 
         modules_by_template = {
             module.source_template_id: module

@@ -116,36 +116,45 @@ class EpdWorkflowTests(TestCase):
         request = RequestFactory().get("/")
         request.user = self.teacher
 
-        audit(request, "module.updated", modules[1])
+        audit(request, "module.updated", modules[0])
 
         self.assertTrue(
             UnseenModuleChange.objects.filter(
-                student_case=student_case, module=modules[1]
+                student_case=student_case, module=modules[0]
             ).exists()
         )
         self.assertFalse(
             UnseenModuleChange.objects.filter(
-                student_case=student_case, module=modules[0]
+                student_case=student_case, module=modules[1]
             ).exists()
         )
 
         self.client.force_login(self.student)
         url = reverse("dossier:dossier", args=[self.case.id])
-        other_module_page = self.client.get(url, {"module": str(modules[0].id)})
+        default_module_page = self.client.get(url)
+        self.assertEqual(default_module_page.status_code, 200)
+        self.assertContains(default_module_page, "De docent heeft dit onderdeel gewijzigd")
+        self.assertTrue(
+            UnseenModuleChange.objects.filter(
+                student_case=student_case, module=modules[0]
+            ).exists()
+        )
+
+        other_module_page = self.client.get(url, {"module": str(modules[1].id)})
         self.assertEqual(other_module_page.status_code, 200)
         self.assertContains(other_module_page, "De docent heeft dit onderdeel gewijzigd")
         self.assertTrue(
             UnseenModuleChange.objects.filter(
-                student_case=student_case, module=modules[1]
+                student_case=student_case, module=modules[0]
             ).exists()
         )
 
-        changed_module_page = self.client.get(url, {"module": str(modules[1].id)})
+        changed_module_page = self.client.get(url, {"module": str(modules[0].id)})
         self.assertEqual(changed_module_page.status_code, 200)
         self.assertNotContains(changed_module_page, "De docent heeft dit onderdeel gewijzigd")
         self.assertFalse(
             UnseenModuleChange.objects.filter(
-                student_case=student_case, module=modules[1]
+                student_case=student_case, module=modules[0]
             ).exists()
         )
 

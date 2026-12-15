@@ -33,6 +33,7 @@ from dossier.models import (
     StudentCase,
     TeachingGroup,
     UnseenFunctionChange,
+    UnseenModuleChange,
 )
 from dossier.services import copy_template_to_case, new_registration, start_student_case
 
@@ -300,6 +301,11 @@ class FunctionVersionSyncTests(TestCase):
         unseen = self.unseen_for(new_snapshot.id)
         self.assertIsNotNone(unseen)
         self.assertEqual(unseen.change_type, UnseenFunctionChange.ChangeType.ADDED)
+        self.assertTrue(
+            UnseenModuleChange.objects.filter(
+                student_case=self.student_case, module=self.module
+            ).exists()
+        )
         page = self.student_page()
         self.assertContains(page, "De docent heeft deze functie toegevoegd")
 
@@ -309,8 +315,32 @@ class FunctionVersionSyncTests(TestCase):
         unseen = self.unseen_for(self.snapshot.id)
         self.assertIsNotNone(unseen)
         self.assertEqual(unseen.change_type, UnseenFunctionChange.ChangeType.CHANGED)
+        self.assertTrue(
+            UnseenModuleChange.objects.filter(
+                student_case=self.student_case, module=self.module
+            ).exists()
+        )
         page = self.student_page()
         self.assertContains(page, "De docent heeft deze functie gewijzigd")
+
+    def test_removed_function_marks_its_parent_module(self):
+        self.client.force_login(self.teacher)
+        removed = self.client.post(
+            reverse("dossier:library_detail", args=[self.template.id]),
+            {"action": "remove_function", "function_id": self.function.id},
+        )
+        self.assertEqual(removed.status_code, 302)
+
+        self.resolve("sync_students")
+        self.snapshot.refresh_from_db()
+
+        self.assertFalse(self.snapshot.active)
+        self.assertIsNone(self.unseen_for(self.snapshot.id))
+        self.assertTrue(
+            UnseenModuleChange.objects.filter(
+                student_case=self.student_case, module=self.module
+            ).exists()
+        )
 
     def test_opening_changed_function_clears_only_that_dot(self):
         other = self.add_other_function()
