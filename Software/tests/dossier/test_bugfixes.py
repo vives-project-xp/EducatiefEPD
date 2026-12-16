@@ -10,7 +10,7 @@ from django.urls import NoReverseMatch, reverse
 from dossier.models import (
     Case, Education, FunctionDefinition, LibraryField, LibraryTemplate,
     LibraryTemplateFunction, ManagedForm, ManagedQuestion, Module, ModuleField,
-    Patient, Profile, TeachingGroup,
+    ModuleResponse, Patient, Profile, TeachingGroup,
 )
 from dossier.services import (
     STUDENT_BASE_DATA_VERSION, copy_template_to_case, new_registration,

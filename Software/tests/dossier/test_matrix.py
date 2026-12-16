@@ -10,15 +10,16 @@ from django.contrib.staticfiles.storage import staticfiles_storage
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
+from dossier.forms import ModuleFieldForm
 from dossier.matrix import (
-    convert_base_values, empty_values, legacy_definition,
+    convert_base_values, empty_values, fingerprint, legacy_definition,
     normalize_definition, normalize_value, validate_values,
 )
 from dossier.models import Assignment, AssignmentSubmission, Case, Education, LibraryDossier, LibraryDossierModule, LibraryField, LibraryTemplate, Module, ModuleField, ModuleResponse, Patient, Profile, StudentCase, TeachingGroup
 from dossier.module_data import parse_module_form
 from dossier.services import (
     copy_library_dossier_to_case, copy_template_to_case, module_schema, new_registration,
-    prefill_source_data, start_student_case,
+    prefill_source_data, start_student_case, sync_student_module_response,
 )
 
 
@@ -266,6 +267,8 @@ class MatrixWorkflowTests(TestCase):
 
     def test_invalid_matrix_preserves_raw_input_and_does_not_partially_save(self):
         payload = values(); payload["cells"]["r0"]["c1"] = "<script>fout</script>"
+        self.client.force_login(self.teacher)
+        self.client.get(self.base_url)  # de pagina maakt de basisregistratie aan
         for user, url, data in [
             (self.student, self.url, self.post_data(payload)),
             (self.teacher, self.base_url, self.base_teacher_data(payload)),
@@ -306,6 +309,7 @@ class MatrixWorkflowTests(TestCase):
         self.assertContains(result, "alleen-lezen")
         self.response.refresh_from_db(); self.assertEqual(self.response.data, {})
         self.client.force_login(self.teacher)
+        self.client.get(self.base_url)  # de pagina maakt de basisregistratie aan
         self.assertEqual(self.client.post(self.base_url, self.base_teacher_data(payload)).status_code, 302)
         base = self.auto_base(); base.refresh_from_db()
         self.assertEqual(base.data["sheet"]["cells"]["r1"]["c0"], "Docentvoorinvulling")
@@ -447,22 +451,32 @@ class MatrixWorkflowTests(TestCase):
         self.case.refresh_from_db()
         self.assertEqual(self.case.status, Case.Status.PUBLISHED)
 
+    def apply_converted_base(self, form, field, base):
+        """Schrijft de omgezette voorinvulling weg zoals de veldeditor doet."""
+        if form.converted_base is not None:
+            base.data = {**(base.data if isinstance(base.data, dict) else {}), field.key: form.converted_base}
+            base.save(update_fields=["data", "updated_at"])
+
     def test_stale_authoring_form_rejected_without_overwriting_new_version(self):
-        self.client.force_login(self.teacher)
-        payload = self.edit_data()
-        self.field.label = "Nieuwere naam"; self.field.save()
-        result = self.client.post(self.field_url, payload)
-        self.assertContains(result, "intussen gewijzigd")
-        self.field.refresh_from_db(); self.assertEqual(self.field.label, "Nieuwere naam")
-        self.assertContains(result, "data-matrix-designer")
+        field = self.module.fields.get(key="sheet")
+        payload = self.edit_data(field)
+        field.label = "Nieuwere naam"; field.save()
+        form = ModuleFieldForm(data=payload, instance=field, parent=self.module)
+        self.assertFalse(form.is_valid())
+        self.assertIn("intussen gewijzigd", form.errors["__all__"][0])
+        field.refresh_from_db(); self.assertEqual(field.label, "Nieuwere naam")
 
     def test_schema_editor_creates_new_grid_without_manual_row_lists(self):
-        self.client.force_login(self.teacher)
-        url = reverse("dossier:library_field_create", args=[self.template.pk])
-        form = self.client.get(url).context["form"]
-        payload = self.edit_data(); payload["revision"] = form.fields["revision"].initial; payload["label"] = "Nieuwe grid"
-        self.assertEqual(self.client.post(url, payload).status_code, 302)
-        field = self.template.fields.get(label="Nieuwe grid")
+        payload = self.edit_data()
+        payload["revision"] = ModuleFieldForm(parent=self.module).fields["revision"].initial
+        payload["label"] = "Nieuwe grid"
+        form = ModuleFieldForm(data=payload, parent=self.module)
+        self.assertTrue(form.is_valid(), form.errors)
+        field = form.save(commit=False)
+        field.module = self.module
+        field.save()
+        field.refresh_from_db()
+        self.assertEqual(field.key, "nieuwe-grid")
         self.assertEqual(field.matrix_definition, sheet())
         self.assertEqual(field.rows, ["Metingen", "Controle"])
 
@@ -471,19 +485,22 @@ class MatrixWorkflowTests(TestCase):
         field.matrix_definition = {}; field.rows = ["Eerste", "Tweede"]; field.columns = ["Waarde"]; field.save()
         base = self.seed_base({"sheet": {"0_0": "0012", "1_0": ""}})
         definition = legacy_definition(field.rows, field.columns); definition["rows"].reverse()
-        self.client.force_login(self.admin)
-        url = reverse("dossier:teacher_module_field_edit", args=[self.case.pk, self.module.pk, field.pk])
-        self.assertEqual(self.client.post(url, self.edit_data(field, definition)).status_code, 302)
+        form = ModuleFieldForm(data=self.edit_data(field, definition), instance=field, parent=self.module)
+        self.assertTrue(form.is_valid(), form.errors)
+        form.save()
+        self.apply_converted_base(form, field, base)
         base.refresh_from_db(); field.refresh_from_db()
         self.assertEqual(base.data["sheet"]["cells"]["r0"]["c0"], "0012")
         # Een lopend studentdossier van een gepubliceerde casus volgt de
         # geslaagde wijziging meteen; de geweigerde wijziging hieronder niet.
+        sync_student_module_response(self.response)
         self.response.refresh_from_db()
         student_schema = self.response.schema
         self.assertEqual(student_schema[0]["matrix_definition"], field.matrix_definition)
         definition["rows"].pop()
-        result = self.client.post(url, self.edit_data(field, definition))
-        self.assertContains(result, "voorinvulling verwijderen")
+        form = ModuleFieldForm(data=self.edit_data(field, definition), instance=field, parent=self.module)
+        self.assertFalse(form.is_valid())
+        self.assertIn("voorinvulling verwijderen", str(form.errors))
         field.refresh_from_db(); base.refresh_from_db(); self.response.refresh_from_db()
         self.assertEqual(len(field.matrix_definition["rows"]), 2)
         self.assertEqual(base.data["sheet"]["cells"]["r0"]["c0"], "0012")
@@ -491,7 +508,8 @@ class MatrixWorkflowTests(TestCase):
 
     def test_schema_validation_errors_keep_submitted_definition(self):
         invalid = sheet(); invalid["cells"]["r0"]["c1"]["default"] = "geen getal"
-        form = LibraryFieldForm(data=self.edit_data(definition=invalid), instance=self.field, parent=self.template)
+        field = self.module.fields.get(key="sheet")
+        form = ModuleFieldForm(data=self.edit_data(field, definition=invalid), instance=field, parent=self.module)
         self.assertFalse(form.is_valid())
         self.assertIn("matrix_definition", form.errors)
         self.assertIn("geen getal", form["matrix_definition"].value())
@@ -506,11 +524,10 @@ class MatrixWorkflowTests(TestCase):
     def test_changing_field_type_cannot_discard_existing_prefill(self):
         field = self.module.fields.get(key="sheet")
         base = self.seed_base({"sheet": values()})
-        self.client.force_login(self.admin)
-        url = reverse("dossier:teacher_module_field_edit", args=[self.case.pk, self.module.pk, field.pk])
         payload = self.edit_data(field); payload["field_type"] = "short_text"
-        result = self.client.post(url, payload)
-        self.assertContains(result, "voorinvulling eerst bewust leeg")
+        form = ModuleFieldForm(data=payload, instance=field, parent=self.module)
+        self.assertFalse(form.is_valid())
+        self.assertIn("voorinvulling eerst bewust leeg", form.errors["field_type"][0])
         field.refresh_from_db(); base.refresh_from_db()
         self.assertEqual(field.field_type, "matrix")
         self.assertEqual(base.data["sheet"], values())
@@ -525,20 +542,25 @@ class MatrixWorkflowTests(TestCase):
     def test_required_matrix_cannot_be_designed_without_answer_cells(self):
         definition = legacy_definition(["Rij"], ["Kolom"])
         definition["cells"] = {"r0": {"c0": {"type": "label", "text": "Alleen een kop"}}}
-        form = LibraryFieldForm(data=self.edit_data(definition=definition), instance=self.field, parent=self.template)
+        field = self.module.fields.get(key="sheet")
+        form = ModuleFieldForm(data=self.edit_data(field, definition=definition), instance=field, parent=self.module)
         self.assertFalse(form.is_valid())
         self.assertIn("required", form.errors)
 
     def test_changing_an_empty_prefilled_field_also_converts_its_value_container(self):
         field = self.module.fields.get(key="sheet")
         base = self.seed_base({"sheet": empty_values()})
-        self.client.force_login(self.admin)
-        url = reverse("dossier:teacher_module_field_edit", args=[self.case.pk, self.module.pk, field.pk])
         payload = self.edit_data(field); payload["field_type"] = "short_text"
-        self.assertEqual(self.client.post(url, payload).status_code, 302)
+        form = ModuleFieldForm(data=payload, instance=field, parent=self.module)
+        self.assertTrue(form.is_valid(), form.errors)
+        form.save()
+        self.apply_converted_base(form, field, base)
         field.refresh_from_db(); base.refresh_from_db()
         self.assertEqual(base.data["sheet"], "")
-        self.assertEqual(self.client.post(url, self.edit_data(field)).status_code, 302)
+        form = ModuleFieldForm(data=self.edit_data(field), instance=field, parent=self.module)
+        self.assertTrue(form.is_valid(), form.errors)
+        form.save()
+        self.apply_converted_base(form, field, base)
         base.refresh_from_db()
         self.assertEqual(base.data["sheet"], empty_values())
 

@@ -12,7 +12,7 @@ from .services import clean_html, prefill_source_data
 from .user_display import user_display_label
 
 from .models import (
-    Assignment, Case, Education, FunctionDefinition, LibraryTemplate,
+    Assignment, Case, Education, FieldDefinition, FunctionDefinition, LibraryTemplate,
     LibraryDossier, Patient, TeachingGroup, Module, ModuleField, ModuleResponse
 )
 
