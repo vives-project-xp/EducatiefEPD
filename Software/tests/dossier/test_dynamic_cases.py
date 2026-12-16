@@ -7,9 +7,10 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from dossier.models import (
-    Assignment, Case, Education, LibraryDossier, LibraryDossierModule,
-    LibraryField, LibraryTemplate, Module, ModuleField, Patient, Profile,
-    StudentCase, TeachingGroup,
+    Assignment, Case, Education, FunctionDefinition, LibraryDossier, LibraryDossierModule,
+    LibraryField, LibraryTemplate, LibraryTemplateFunction, ManagedForm, ManagedQuestion,
+    Module, ModuleField, Patient, Profile, StudentCase, TeachingGroup, UnseenFunctionChange,
+    UnseenModuleChange,
 )
 from dossier.services import (
     copy_library_dossier_to_case,
@@ -242,6 +243,63 @@ class DynamicCaseTests(TestCase):
         }
         self.assertEqual(changed_module_ids, {modules[0].pk})
         self.assertEqual(added_module.source_template_version, added_template.version)
+
+    def test_new_dossier_module_marks_existing_student_versions(self):
+        dossier, templates = self.new_bundle()
+        case = self.new_case("DYNAMIC-NEW-STUDENT-DOT")
+        copy_library_dossier_to_case(dossier, case)
+        case.status = Case.Status.PUBLISHED
+        case.save(update_fields=["status"])
+        case.allowed_groups.add(self.group)
+        student = get_user_model().objects.create_user("dynamic-dot-student")
+        self.group.members.add(student)
+        student_case, _ = start_student_case(case, student)
+
+        added_template = LibraryTemplate.objects.create(
+            title="Nieuw onderdeel",
+            education=self.education,
+            category=LibraryTemplate.Category.QUESTIONNAIRE,
+        )
+        function = FunctionDefinition.objects.create(title="Nieuwe functie")
+        form = ManagedForm.objects.create(function=function, title="Nieuw formulier")
+        ManagedQuestion.objects.create(
+            form=form, field_type="text", question="Nieuwe vraag"
+        )
+        LibraryTemplateFunction.objects.create(
+            template=added_template, function=function, position=0
+        )
+        LibraryDossierModule.objects.create(
+            dossier=dossier, template=added_template, position=2
+        )
+        result = synchronize_dossier_additions_to_cases(
+            dossier, {template.pk for template in templates}, owner=self.teacher
+        )
+        added_module = case.modules.get(source_template=added_template)
+
+        self.assertEqual(result.added_modules, 1)
+        student_case.refresh_from_db()
+        self.assertTrue(student_case.has_unseen_case_changes)
+        self.assertTrue(
+            UnseenModuleChange.objects.filter(
+                student_case=student_case, module=added_module
+            ).exists()
+        )
+        snapshot = added_module.function_snapshots.get(
+            source_function_id=function.pk, active=True
+        )
+        self.assertTrue(
+            UnseenFunctionChange.objects.filter(
+                student_case=student_case,
+                snapshot=snapshot,
+                change_type=UnseenFunctionChange.ChangeType.ADDED,
+            ).exists()
+        )
+
+        self.client.force_login(student)
+        page = self.client.get(reverse("dossier:dossier", args=[case.pk]))
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "De docent heeft dit onderdeel gewijzigd")
+        self.assertContains(page, "De docent heeft deze functie toegevoegd")
 
     def test_removing_published_module_preserves_student_answers(self):
         dossier, _ = self.new_bundle()

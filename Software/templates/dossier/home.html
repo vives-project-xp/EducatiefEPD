@@ -46,13 +46,6 @@
               {{ case.title }}
             {% endif %}
           </h2>
-          <strong>
-            {% if case.student_instance %}
-              {{ case.student_instance.patient_name }}
-            {% else %}
-              {{ case.patient.name }}
-            {% endif %}
-          </strong>
         </div>
         {% if case.student_instance %}
         <span class="state live">
@@ -73,24 +66,40 @@
         <p class="work-group-line muted">Groepsopdracht: je docent deelt je nog in een werkgroep in.</p>
       {% endif %}
       {% if case.student_instance %}
-        {% if case.student_instance.patient_image or case.student_instance.introduction %}
+        {% if case.student_instance.patient_image or case.student_instance.patient_name or case.student_instance.patient_gender or case.student_instance.patient_birth_date %}
         <div class="patient">
           {% if case.student_instance.patient_image %}
             <img src="{{ case.student_instance.patient_image }}" alt="Fictieve patiënt {{ case.student_instance.patient_name }}">
           {% endif %}
-          {% if case.student_instance.introduction %}
-            <p>{{ case.student_instance.introduction|rich_excerpt }}</p>
-          {% endif %}
+          <div class="patient-meta">
+            {% if case.student_instance.patient_name %}
+              <span class="patient-name">{{ case.student_instance.patient_name }}</span>
+            {% endif %}
+            {% if case.student_instance.patient_gender %}
+              <span class="patient-gender">{{ case.student_instance.patient_gender }}</span>
+            {% endif %}
+            {% if case.student_instance.patient_birth_date %}
+              <span class="patient-birth-date">{{ case.student_instance.patient_birth_date|date:"d-m-Y" }}</span>
+            {% endif %}
+          </div>
         </div>
         {% endif %}
-      {% elif case.patient.image or case.introduction %}
+      {% elif case.patient.image or case.patient.name or case.patient.patient_gender_label or case.patient.birth_date %}
         <div class="patient">
           {% if case.patient.image %}
             <img src="{{ case.patient.image.url }}" alt="Fictieve patiënt {{ case.patient.name }}">
           {% endif %}
-          {% if case.introduction %}
-            <p>{{ case.introduction|rich_excerpt }}</p>
-          {% endif %}
+          <div class="patient-meta">
+            {% if case.patient.name %}
+              <span class="patient-name">{{ case.patient.name }}</span>
+            {% endif %}
+            {% if case.patient.patient_gender_label %}
+              <span class="patient-gender">{{ case.patient.patient_gender_label }}</span>
+            {% endif %}
+            {% if case.patient.birth_date %}
+              <span class="patient-birth-date">{{ case.patient.birth_date|date:"d-m-Y" }}</span>
+            {% endif %}
+          </div>
         </div>
       {% endif %}
       <div class="course">

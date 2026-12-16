@@ -104,7 +104,17 @@
           <img src="{{ student_case.patient_image }}" alt="Fictieve patiënt {{ student_case.patient_name }}">
         {% endif %}
         <div>
-          <strong>{{ student_case.patient_name }}</strong>
+          <div class="patient-meta">
+            {% if student_case.patient_name %}
+              <span class="patient-name">{{ student_case.patient_name }}</span>
+            {% endif %}
+            {% if student_case.patient_gender %}
+              <span class="patient-gender">{{ student_case.patient_gender }}</span>
+            {% endif %}
+            {% if student_case.patient_birth_date %}
+              <span class="patient-birth-date">{{ student_case.patient_birth_date|date:"d-m-Y" }}</span>
+            {% endif %}
+          </div>
         </div>
       </section>
       <section class="assignment-panel">

@@ -55,6 +55,7 @@ from .models import (
     AssignmentReview,
     AssignmentSubmission,
     Case,
+    CaseFunctionSnapshot,
     Contribution,
     Education,
     FieldDefinition,
@@ -70,6 +71,7 @@ from .models import (
     Profile,
     StudentCase,
     TeachingGroup,
+    UnseenFunctionChange,
     WorkGroup,
     WorkGroupMember,
     dossier_module_key,
@@ -89,6 +91,7 @@ from .services import (
     freeze_function_definitions,
     function_definition,
     module_schema,
+    mark_student_case_changes,
     new_base_registration,
     new_registration,
     pending_student_base_data_version,
@@ -1388,6 +1391,17 @@ def dossier(request, case_id):
 
     if selected is None and visible_entries:
         selected = visible_entries[0]
+    unseen_module_ids = set(
+        student_case.unseen_module_changes.values_list("module_id", flat=True)
+    )
+    if selected_key and selected and selected.module_id in unseen_module_ids:
+        student_case.unseen_module_changes.filter(module_id=selected.module_id).delete()
+        unseen_module_ids.remove(selected.module_id)
+    module_ids_by_key = {entry.key: entry.module_id for entry in visible_entries}
+    for item in sidebar:
+        item["has_unseen_case_change"] = (
+            module_ids_by_key.get(item["key"]) in unseen_module_ids
+        )
     registrations = selected.registrations if selected else []
     docent_registrations = selected.docent_registrations if selected else []
     # Standaard toont de student altijd zijn eigen nieuwste registratie; een
@@ -1418,6 +1432,26 @@ def dossier(request, case_id):
     available_function_ids = [snapshot.id for snapshot in selected_snapshots]
     if selected_function_id not in available_function_ids:
         selected_function_id = available_function_ids[0] if available_function_ids else None
+    # Het bolletje van een functie verdwijnt alleen als de student precies die
+    # functie heeft geopend, niet bij een automatisch gekozen standaardfunctie.
+    if (
+        function_id
+        and selected_function_id is not None
+        and str(function_id).strip() == str(selected_function_id)
+    ):
+        student_case.unseen_function_changes.filter(
+            snapshot_id=selected_function_id
+        ).delete()
+    unseen_function_changes = {
+        row.snapshot_id: row.change_type
+        for row in student_case.unseen_function_changes.all()
+    }
+    for item in sidebar:
+        for function in item["functions"]:
+            change_type = unseen_function_changes.get(function["id"])
+            if change_type:
+                function["has_unseen_function_change"] = True
+                function["unseen_function_change_type"] = change_type
     active_form_key = request.POST.get("form") or request.GET.get("form")
     read_only = bool(selected and selected.read_only)
     if read_only:
@@ -2417,6 +2451,7 @@ def teacher_case_add_dossier(request, case_id):
     )
     modules = copy_library_dossier_to_case(dossier, case)
     audit(request, "case.dossier_added", dossier, case_id=case.id, module_count=len(modules))
+    mark_student_case_changes(case, modules, added_functions=True)
     messages.success(
         request,
         f"Dossiersjabloon '{dossier.title}' toegepast: {len(modules)} modules gecontroleerd "
@@ -2869,7 +2904,8 @@ def teacher_module(request, case_id, module_id):
                 if not registration_datum(selected_registration, request.POST.get("registratie_datum"), request.POST.get("registratie_naam")):
                     messages.error(request, "De gekozen datum is ongeldig; de registratie is niet bewaard.")
                     return registration_redirect(selected_registration)
-                registration_changed = selected_registration.data != function_data
+                old_registration_data = selected_registration.data
+                registration_changed = old_registration_data != function_data
                 selected_registration.data = function_data
                 registration_fields = ["data", "registratie_date", "updated_at"]
                 if registration_changed or action == "publish":
@@ -2882,6 +2918,37 @@ def teacher_module(request, case_id, module_id):
                     selected_registration.status = ModuleResponse.Status.PUBLISHED
                     registration_fields.append("status")
                 selected_registration.save(update_fields=registration_fields)
+                # Function-dot when teacher edits a specific function via a
+                # registration. Only create if the function's own data
+                # (_functions key) changed.
+                if (
+                    registration_changed
+                    and selected_function_id is not None
+                    and case.status == Case.Status.PUBLISHED
+                ):
+                    snapshot = CaseFunctionSnapshot.objects.filter(
+                        id=selected_function_id, module=module
+                    ).first()
+                    if snapshot:
+                        # Check if this specific function's data changed
+                        old_func_data = (old_registration_data or {}).get("_functions", {})
+                        new_func_data = (function_data or {}).get("_functions", {})
+                        old_snapshot_data = {k: v for k, v in old_func_data.items() if k.startswith(f"{selected_function_id}_")}
+                        new_snapshot_data = {k: v for k, v in new_func_data.items() if k.startswith(f"{selected_function_id}_")}
+                        if old_snapshot_data != new_snapshot_data:
+                            UnseenFunctionChange.objects.bulk_create(
+                                [
+                                    UnseenFunctionChange(
+                                        student_case_id=student_case_id,
+                                        snapshot_id=snapshot.id,
+                                        change_type=UnseenFunctionChange.ChangeType.CHANGED,
+                                    )
+                                    for student_case_id in StudentCase.objects.filter(
+                                        case=case
+                                    ).values_list("id", flat=True)
+                                ],
+                                ignore_conflicts=True,
+                            )
                 audit(request, "registration.saved", selected_registration, observations_added=(
                     len(form_result.added_observations) if form_result else 0
                 ))

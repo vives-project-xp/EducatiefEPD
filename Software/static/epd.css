@@ -227,6 +227,21 @@ body {
   overflow-wrap: anywhere;
 }
 
+.patient-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.patient-meta span {
+  font-size: 0.85rem;
+  font-weight: 400;
+  line-height: 1.3;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
 .course {
   display: flex;
   align-items: center;
@@ -476,6 +491,10 @@ body {
 
 .patient-card strong {
   font-size: 1.05rem;
+}
+
+.patient-card .patient-meta {
+  margin-top: 6px;
 }
 
 .patient-card p {
@@ -957,7 +976,10 @@ body {
 }
 
 .nav-subitem {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   color: inherit;
   text-decoration: none;
   min-height: 44px;
@@ -1564,6 +1586,25 @@ select {
   border-radius: 50%;
   background: var(--blue);
   vertical-align: middle;
+}
+
+/* Bolletjes in de zijbalk staan op de blauwe sidebar: dan wit, met vaste
+   grootte zodat ze niet meekrimpen of uitgerekt worden. */
+.nav-item .case-change-dot,
+.nav-subitem .case-change-dot {
+  background: #fff;
+  width: 8px;
+  height: 8px;
+  margin: 0;
+  flex: 0 0 auto;
+}
+
+/* Een submodule (functie) krijgt een kleiner bolletje dan het onderdeel
+   zelf, zodat het niveau in de zijbalk zichtbaar blijft. */
+.nav-subitem .case-change-dot {
+  margin-left: auto;
+  width: 6px;
+  height: 6px;
 }
 
 .teacher-grid {

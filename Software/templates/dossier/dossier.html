@@ -20,6 +20,7 @@
               data-nav-toggle aria-expanded="{% if selected.key == module.key %}true{% else %}false{% endif %}"
               aria-controls="nav-functions-{{ module.key }}">
               <span>{{ module.title }}</span>
+              {% if module.has_unseen_case_change %}<span class="case-change-dot" title="De docent heeft dit onderdeel gewijzigd" aria-label="De docent heeft dit onderdeel gewijzigd"></span>{% endif %}
               {% if module.revision_requested %}<i class="nav-flag nav-flag-revision" title="Aanpassing gevraagd" aria-hidden="true">!</i>{% elif module.feedback %}<i class="nav-flag" title="Feedback van je docent" aria-hidden="true">✎</i>{% endif %}
               <b aria-hidden="true">⌄</b>
             </button>
@@ -28,6 +29,7 @@
                 <a class="nav-subitem {% if selected_function_id == function.id %}selected{% endif %}"
                   href="{{ function.url }}" {% if selected_function_id == function.id %}aria-current="page"{% endif %}>
                   <span>{{ function.title }}</span>
+                  {% if function.has_unseen_function_change %}{% if function.unseen_function_change_type == 'added' %}<span class="case-change-dot" title="De docent heeft deze functie toegevoegd" aria-label="De docent heeft deze functie toegevoegd"></span>{% else %}<span class="case-change-dot" title="De docent heeft deze functie gewijzigd" aria-label="De docent heeft deze functie gewijzigd"></span>{% endif %}{% endif %}
                 </a>
               {% endfor %}
             </div>
@@ -36,6 +38,7 @@
               data-nav-toggle data-nav-url="?module={{ module.key }}&amp;weergave=invoer{% if module.registration_id %}&amp;registratie={{ module.registration_id }}{% endif %}"
               aria-expanded="false" aria-controls="nav-functions-{{ module.key }}">
               <span>{{ module.title }}</span>
+              {% if module.has_unseen_case_change %}<span class="case-change-dot" title="De docent heeft dit onderdeel gewijzigd" aria-label="De docent heeft dit onderdeel gewijzigd"></span>{% endif %}
               {% if module.revision_requested %}<i class="nav-flag nav-flag-revision" title="Aanpassing gevraagd" aria-hidden="true">!</i>{% elif module.feedback %}<i class="nav-flag" title="Feedback van je docent" aria-hidden="true">✎</i>{% endif %}
               <b aria-hidden="true">⌄</b>
             </button>

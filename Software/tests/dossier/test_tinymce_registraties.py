@@ -313,12 +313,12 @@ class StudentDossierTests(TestCase):
         self.assertEqual(save(registration_id=foreign.id).status_code, 404)
 
     # -- casusinformatie ----------------------------------------------------
-    def test_case_information_is_shown_as_rich_text_and_as_excerpt_on_cards(self):
+    def test_case_information_is_shown_as_rich_text_but_not_on_cards(self):
         detail = self.client.get(reverse("dossier:case_detail", args=[self.case.id]))
         self.assertContains(detail, "<h2>Casusinformatie</h2>", html=True)
         self.assertContains(detail, "<p>Een zorgplan <strong>opstellen</strong>.</p>", html=True)
         home = self.client.get(reverse("dossier:home"))
-        self.assertContains(home, "Leerdoelen Een zorgplan opstellen.")
+        self.assertNotContains(home, "Een zorgplan")
 
 
 @override_settings(SECURE_SSL_REDIRECT=False)
