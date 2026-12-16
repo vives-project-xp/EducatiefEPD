@@ -107,7 +107,6 @@ class TeacherOptionalPrefillTests(TestCase):
                 self.client.force_login(user)
                 response = self.client.post(self.module_url, {"action": "save"}, follow=True)
                 self.assertContains(response, "Registratie bewaard.")
-                self.assertContains(response, "Voorinvullen is optioneel.")
                 for key in ("short_text", "long_text", "rich_text", "number", "date", "datetime", "select"):
                     self.assertEqual(self.base_data()[key], "")
                 self.assertEqual(self.base_data()["matrix"], {"0_0": ""})

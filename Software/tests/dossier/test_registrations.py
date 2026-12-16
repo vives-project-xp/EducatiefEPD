@@ -62,7 +62,13 @@ class BasisRegistratiesTests(TestCase):
         self.client.force_login(self.teacher)
         result = self.client.post(self.base_url, {"module": self.module.pk, "action": "new"})
         self.assertEqual(result.status_code, 302)
-        registration = ModuleResponse.objects.get(module=self.module, student_case__isnull=True)
+        # De docentpagina maakt bij een eerste bezoek automatisch een eerste
+        # basisregistratie aan; "nieuw" voegt daar nog eentje aan toe.
+        registraties = ModuleResponse.objects.filter(
+            module=self.module, student_case__isnull=True,
+        ).order_by("created_at", "id")
+        self.assertEqual(registraties.count(), 2)
+        registration = registraties.last()
         self.assertIn(f"registratie={registration.pk}", result.url)
         self.assertEqual(registration.status, ModuleResponse.Status.CONCEPT)
         self.assertEqual(registration.created_by, self.teacher)
@@ -109,6 +115,7 @@ class BasisRegistratiesTests(TestCase):
         self.assertEqual(registration.status, ModuleResponse.Status.PUBLISHED)
         # De gepubliceerde registratie zélf is nu de voorinvulling voor studenten.
         self.assertEqual(published_base_data(self.module), registration.data)
+        self.module.refresh_from_db()
         self.assertEqual(self.module.configuration.get(STUDENT_BASE_DATA_VERSION), 1)
         # Vergrendelde registraties wijzigen niet meer; de datum kan wel.
         result = self.client.post(self.base_url, self.save_payload(registration, field_toelichting="Poging tot wijziging"))

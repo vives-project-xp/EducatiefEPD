@@ -25,7 +25,7 @@ from dossier.models import (
     StudentCase,
     TeachingGroup,
 )
-from dossier.services import new_registration, start_student_case
+from dossier.services import module_schema, new_registration, start_student_case
 
 STATIC = Path(__file__).resolve().parents[2] / "static"
 case_information_migration = importlib.import_module("dossier.migrations.0025_casusinformatie")
@@ -124,10 +124,13 @@ class StudentDossierTests(TestCase):
         ModuleField.objects.create(
             module=cls.form_module, key="reden", label="Reden", field_type="long_text", position=0,
         )
-        ModuleResponse.objects.create(
+        docent_registratie = ModuleResponse(
             module=cls.form_module, student_case=None, created_by=cls.teacher,
             status=ModuleResponse.Status.PUBLISHED, data={"reden": "Voorinvulling docent"},
         )
+        docent_registratie.hydrate_from_source()
+        docent_registratie.schema = module_schema(cls.form_module)
+        docent_registratie.save()
         # Alleen informatie: instructies zonder invulvelden.
         cls.info_module = Module.objects.create(
             case=cls.case, title="Afdelingsinfo", position=1,
