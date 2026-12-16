@@ -105,6 +105,16 @@
         {% endif %}
         <div>
           <strong>{{ student_case.patient_name }}</strong>
+          {% if student_case.patient_gender or student_case.patient_age %}
+            <div class="patient-meta">
+              {% if student_case.patient_gender %}
+                <span class="patient-gender">{{ student_case.patient_gender }}</span>
+              {% endif %}
+              {% if student_case.patient_age %}
+                <span class="patient-age">{{ student_case.patient_age }} jaar</span>
+              {% endif %}
+            </div>
+          {% endif %}
         </div>
       </section>
       <section class="assignment-panel">

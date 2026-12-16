@@ -25,6 +25,7 @@ from .models import (
     Module,
     ModuleField,
     ModuleResponse,
+    Patient,
     StudentCase,
     UnseenFunctionChange,
     UnseenModuleChange,
@@ -485,13 +486,21 @@ def registration_is_empty(response):
 @transaction.atomic
 def case_detail_values(case):
     """De casusgegevens die een studentversie als eigen kopie toont."""
+    patient = case.patient
+    gender = (
+        patient.get_gender_display()
+        if patient.gender and patient.gender != Patient.Gender.UNKNOWN
+        else ""
+    )
     return {
         "case_title": case.title,
         "course": case.course,
         "introduction": case.introduction,
-        "patient_name": case.patient.name,
-        "patient_reference": case.patient.reference,
-        "patient_image": case.patient.image.url if case.patient.image else "",
+        "patient_name": patient.name,
+        "patient_reference": patient.reference,
+        "patient_image": patient.image.url if patient.image else "",
+        "patient_gender": gender,
+        "patient_birth_date": patient.birth_date,
     }
 
 
@@ -701,6 +710,9 @@ def initialize_student_case(student_case, case):
     student_case.patient_name = case.patient.name
     student_case.patient_reference = case.patient.reference
     student_case.patient_image = case.patient.image.url if case.patient.image else ""
+    values = case_detail_values(case)
+    student_case.patient_gender = values["patient_gender"]
+    student_case.patient_birth_date = values["patient_birth_date"]
     student_case.save()
 
     for assignment in case.assignments.all():

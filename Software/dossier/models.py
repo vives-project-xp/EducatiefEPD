@@ -79,6 +79,16 @@ def patient_image_path(instance, filename):
     extension = Path(filename).suffix.lower()
     return f"images/{uuid.uuid4().hex}{extension}"
 
+
+def age_from_birth_date(birth_date):
+    if not birth_date:
+        return None
+    today = timezone.localdate()
+    return today.year - birth_date.year - (
+        (today.month, today.day) < (birth_date.month, birth_date.day)
+    )
+
+
 class Patient(models.Model):
     class Gender(models.TextChoices):
         FEMALE = "female", "Vrouw"
@@ -116,6 +126,16 @@ class Patient(models.Model):
     @property
     def image_url(self):
         return self.image_upload.url if self.image_upload else self.image
+
+    @property
+    def age(self):
+        return age_from_birth_date(self.birth_date)
+
+    @property
+    def patient_gender_label(self):
+        if self.gender and self.gender != self.Gender.UNKNOWN:
+            return self.get_gender_display()
+        return ""
 
 
 class Case(models.Model):
@@ -634,6 +654,8 @@ class StudentCase(models.Model):
     patient_name = models.CharField(max_length=120, blank=True)
     patient_reference = models.CharField(max_length=40, blank=True)
     patient_image = models.CharField(max_length=240, blank=True)
+    patient_gender = models.CharField(max_length=20, blank=True)
+    patient_birth_date = models.DateField(null=True, blank=True)
     has_unseen_case_changes = models.BooleanField(default=False)
     started_at = models.DateTimeField(auto_now_add=True)
     submitted_at = models.DateTimeField(null=True, blank=True)
@@ -665,6 +687,10 @@ class StudentCase(models.Model):
     @property
     def locked(self):
         return self.status in {self.Status.SUBMITTED, self.Status.REVIEWED}
+
+    @property
+    def patient_age(self):
+        return age_from_birth_date(self.patient_birth_date)
 
     @property
     def is_group(self):

@@ -73,20 +73,40 @@
         <p class="work-group-line muted">Groepsopdracht: je docent deelt je nog in een werkgroep in.</p>
       {% endif %}
       {% if case.student_instance %}
-        {% if case.student_instance.patient_image or case.student_instance.introduction %}
+        {% if case.student_instance.patient_image or case.student_instance.introduction or case.student_instance.patient_gender or case.student_instance.patient_age %}
         <div class="patient">
           {% if case.student_instance.patient_image %}
             <img src="{{ case.student_instance.patient_image }}" alt="Fictieve patiënt {{ case.student_instance.patient_name }}">
+          {% endif %}
+          {% if case.student_instance.patient_gender or case.student_instance.patient_age %}
+            <div class="patient-meta">
+              {% if case.student_instance.patient_gender %}
+                <span class="patient-gender">{{ case.student_instance.patient_gender }}</span>
+              {% endif %}
+              {% if case.student_instance.patient_age %}
+                <span class="patient-age">{{ case.student_instance.patient_age }} jaar</span>
+              {% endif %}
+            </div>
           {% endif %}
           {% if case.student_instance.introduction %}
             <p>{{ case.student_instance.introduction|rich_excerpt }}</p>
           {% endif %}
         </div>
         {% endif %}
-      {% elif case.patient.image or case.introduction %}
+      {% elif case.patient.image or case.introduction or case.patient.patient_gender_label or case.patient.age %}
         <div class="patient">
           {% if case.patient.image %}
             <img src="{{ case.patient.image.url }}" alt="Fictieve patiënt {{ case.patient.name }}">
+          {% endif %}
+          {% if case.patient.patient_gender_label or case.patient.age %}
+            <div class="patient-meta">
+              {% if case.patient.patient_gender_label %}
+                <span class="patient-gender">{{ case.patient.patient_gender_label }}</span>
+              {% endif %}
+              {% if case.patient.age %}
+                <span class="patient-age">{{ case.patient.age }} jaar</span>
+              {% endif %}
+            </div>
           {% endif %}
           {% if case.introduction %}
             <p>{{ case.introduction|rich_excerpt }}</p>
