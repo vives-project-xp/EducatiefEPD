@@ -5,14 +5,18 @@ Draait in `manage.py shell` en gebruikt de echte schermen van de applicatie
 en feedback ontstaan precies zoals wanneer een student of docent ze invult.
 Alle gegevens zijn fictief. De gedeelde bibliotheek wordt niet gewijzigd.
 
-Uitvoeren (op de server, in de map met compose.yaml):
+Volledige uitleg en stappenplan: DEMO_LIVE.md (naast dit script).
 
-    docker compose exec -T \
+Uitvoeren op de server (script zit in de container als /app/tools/demo_live.py):
+
+    docker exec -i \
         -e DEMO_ACTIE=controle \
         -e DEMO_DOCENT=docent@voorbeeld.be \
         -e DEMO_STUDENTEN=student1@voorbeeld.be,student2@voorbeeld.be \
         -e DEMO_DOSSIER="Vroedkunde 1" \
-        web python manage.py shell < demo_live.py
+        software-web-1 sh -c 'python manage.py shell < tools/demo_live.py'
+
+Lokaal in de map Software/: docker compose exec -T -e ... web python manage.py shell < tools/demo_live.py
 
 Instellingen (omgevingsvariabelen):
 
