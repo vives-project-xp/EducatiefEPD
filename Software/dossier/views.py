@@ -4199,13 +4199,16 @@ def library_dossier(request, dossier_id=None):
         audit(request, "library_dossier.updated" if dossier else "library_dossier.created", item)
         messages.success(request, library_dossier_saved_message(sync_result))
         return redirect("dossier:library_list")
+    available_functions = FunctionDefinition.objects.filter(
+        deleted_at__isnull=True
+    ).select_related("locked_by")
+    if not is_admin(request.user):
+        available_functions = available_functions.filter(Q(std=True) | Q(locked=False))
     return render(request, "dossier/library_dossier_form.html", {
         "form": form,
         "title": "Dossiersjabloon bewerken" if dossier else "Nieuw dossiersjabloon",
         "dossier": dossier,
-        "available_functions": FunctionDefinition.objects.filter(
-            deleted_at__isnull=True
-        ).select_related("locked_by"),
+        "available_functions": available_functions.order_by("title"),
         "module_categories": LibraryTemplate.Category.choices,
     })
 

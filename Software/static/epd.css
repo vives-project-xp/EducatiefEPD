@@ -2485,6 +2485,12 @@ summary {
   cursor: pointer;
 }
 
+/* display:flex hierboven wint van het hidden-attribuut; zoeken en het
+   verbergen van al gekozen functies werkt alleen met deze reset. */
+.library-function-options label[hidden] {
+  display: none;
+}
+
 .library-function-options label small {
   display: block;
   margin-top: 3px;
@@ -2494,6 +2500,17 @@ summary {
 .library-function-options input {
   min-width: 20px;
   min-height: 20px;
+}
+
+/* Het dossiersjabloonformulier (.editor-form) maakt elke input breed met
+   padding; de plukdialoog binnen dat formulier moet een normale checkbox blijven. */
+.editor-form .library-function-options input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: auto;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
 }
 
 .dialog-actions {
