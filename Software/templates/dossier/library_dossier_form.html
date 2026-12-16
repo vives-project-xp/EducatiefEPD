@@ -86,19 +86,60 @@
     <div class="dossier-fields-heading">
       <h4>Functies</h4>
     </div>
-    {% if available_functions %}
-    <div class="dossier-function-picker">
-      {% for function in available_functions %}
-      <label class="dossier-function-option">
-        <input type="checkbox" data-module="function_ids" value="{{ function.id }}">
-        <span>{{ function.title }} <small>{{ function.get_kind_display }}{% if function.std %} · Standaard{% endif %}</small></span>
-      </label>
-      {% endfor %}
+    <div data-function-rows></div>
+    <p class="empty-state" data-no-functions>Er zijn nog geen functies gekoppeld aan deze module.</p>
+    <div class="library-function-actions">
+      <button class="outline button" type="button" data-open-function-picker>Functie toevoegen</button>
     </div>
-    {% else %}
-    <p class="empty-state">Er zijn nog geen functies beschikbaar om toe te voegen.</p>
-    {% endif %}
+    <dialog class="function-dialog library-function-picker" data-function-picker aria-label="Functie toevoegen">
+      <form method="post">
+        <h2>Functie toevoegen</h2>
+        <label class="search-field">
+          <span>Zoeken</span>
+          <input type="search" data-function-search autocomplete="off">
+        </label>
+        <div class="library-function-options">
+          {% for function in available_functions %}
+          <label data-function-option data-title="{{ function.title }}"{% if not function.std %} data-edit-url="{% url 'dossier:function_detail' function.id %}"{% endif %}>
+            <input type="checkbox" value="{{ function.id }}">
+            <span>{{ function.title }} <small>{{ function.get_kind_display }}{% if function.std %} · Standaard{% endif %}</small></span>
+          </label>
+          {% empty %}
+          <p class="empty-state">Er zijn geen functies beschikbaar om toe te voegen.</p>
+          {% endfor %}
+          <p class="empty-state" data-no-function-results hidden>Er zijn geen functies beschikbaar om toe te voegen.</p>
+        </div>
+        <div class="dialog-actions">
+          <button class="outline button" type="submit" value="cancel" formmethod="dialog">Annuleren</button>
+          <button class="primary button" type="submit" data-add-functions disabled>Toevoegen</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog class="function-dialog" data-remove-function-dialog aria-label="Functie verwijderen">
+      <form method="dialog">
+        <h2>Functie verwijderen</h2>
+        <p>Functie <strong data-remove-title></strong> verwijderen uit deze module?</p>
+        <div class="dialog-actions">
+          <button class="outline button" value="cancel">Annuleren</button>
+          <button class="primary button danger-outline" value="confirm">Verwijderen</button>
+        </div>
+      </form>
+    </dialog>
+    <template data-function-row-template>
+      <div class="content-row" data-function-row>
+        <span></span>
+        <div>
+          <small data-row-kind></small>
+          <strong data-row-title></strong>
+        </div>
+        <div class="row-actions">
+          <a href="#" data-row-edit>Bewerk</a>
+          <button class="text-button danger" type="button" data-remove-function>Verwijderen</button>
+        </div>
+      </div>
+    </template>
   </article>
 </template>
+<script src="{% static 'library_detail.js' %}" defer></script>
 <script src="{% static 'library_dossier.js' %}" defer></script>
 {% endblock %}

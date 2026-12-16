@@ -3480,7 +3480,6 @@ def teacher_final_feedback(request, student_case_id):
 def library_list(request):
     require_teacher(request.user)
     query = request.GET.get("q", "").strip()
-    category = request.GET.get("category", "")
     education = request.GET.get("education", "").strip()
     theme = request.GET.get("theme", "").strip()
     dossier_query = request.GET.get("dossier_q", "").strip()
@@ -3512,8 +3511,6 @@ def library_list(request):
         available_templates = available_templates.filter(
             Q(title__icontains=query) | Q(description__icontains=query)
         )
-    if category in LibraryTemplate.Category.values:
-        available_templates = available_templates.filter(category=category)
     if education:
         available_templates = available_templates.filter(education__name__icontains=education)
     if theme:
@@ -3523,10 +3520,10 @@ def library_list(request):
         "dossiers": ordered_dossiers,
         "dossier_educations": dossier_educations,
         "available_templates": available_templates,
-        "query": query, "category_filter": category,
+        "query": query,
         "education_filter": education, "theme_filter": theme,
-        "categories": LibraryTemplate.Category.choices, "is_admin": is_admin(request.user),
-        "component_filters_active": bool(query or category or education or theme),
+        "is_admin": is_admin(request.user),
+        "component_filters_active": bool(query or education or theme),
         "expand_function_management": request.GET.get("manage_functions") == "1",
         "functions_embedded": True,
         "function_query_param": "function_q",
@@ -4266,13 +4263,16 @@ def library_dossier(request, dossier_id=None):
         audit(request, "library_dossier.updated" if dossier else "library_dossier.created", item)
         messages.success(request, library_dossier_saved_message(sync_result))
         return redirect("dossier:library_list")
+    available_functions = FunctionDefinition.objects.filter(
+        deleted_at__isnull=True
+    ).select_related("locked_by")
+    if not is_admin(request.user):
+        available_functions = available_functions.filter(Q(std=True) | Q(locked=False))
     return render(request, "dossier/library_dossier_form.html", {
         "form": form,
         "title": "Dossiersjabloon bewerken" if dossier else "Nieuw dossiersjabloon",
         "dossier": dossier,
-        "available_functions": FunctionDefinition.objects.filter(
-            deleted_at__isnull=True
-        ).select_related("locked_by"),
+        "available_functions": available_functions.order_by("title"),
         "module_categories": LibraryTemplate.Category.choices,
     })
 
