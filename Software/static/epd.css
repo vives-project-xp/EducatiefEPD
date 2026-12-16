@@ -451,23 +451,47 @@ body {
 
 .pager {
   position: absolute;
-  bottom: 105px;
-  left: 35px;
-  right: 35px;
+  bottom: 16px;
+  left: 0;
+  right: 0;
+  padding: 0 10px;
   display: flex;
   justify-content: space-between;
+  align-items: center;
+  pointer-events: none;
 }
 
 .pager a {
-  width: 68px;
-  height: 68px;
-  border-radius: 50%;
-  background: #f4f4f5;
-  color: #999;
+  pointer-events: auto;
+  width: 42px;
+  height: 34px;
+  border-radius: 7px;
+  background: #fff;
+  border: 1px solid var(--line);
+  box-shadow: 0 1px 4px #24344b22;
+  color: var(--ink);
   text-decoration: none;
-  font-size: 3rem;
-  line-height: 60px;
+  font-size: 1.35rem;
+  line-height: 32px;
   text-align: center;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.pager a:hover {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #fff;
+}
+
+.pager a:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pager a {
+    transition: none;
+  }
 }
 
 .case-panel {
