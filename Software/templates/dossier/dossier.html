@@ -94,7 +94,7 @@
               <form method="post" class="registration-actions">
                 {% csrf_token %}
                 <input type="hidden" name="module" value="{{ selected.key }}">
-                {% if view_mode == 'invoer' and selected_registration and not is_docent_registration %}
+                {% if view_mode == 'invoer' and selected_registration %}
                   <input type="hidden" name="registratie" value="{{ selected_registration.id }}">
                   <button class="secundary button" type="submit" name="action" value="copy_to_new"
                     title="Maakt een nieuw concept met de invulling van de getoonde registratie">Nieuw concept uit deze registratie</button>

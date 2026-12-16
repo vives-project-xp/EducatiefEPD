@@ -1391,11 +1391,13 @@ def dossier(request, case_id):
     registrations = selected.registrations if selected else []
     docent_registrations = selected.docent_registrations if selected else []
     # Standaard toont de student altijd zijn eigen nieuwste registratie; een
-    # docentregistratie verschijnt alleen na een expliciete keuze (link of keuzelijst).
+    # docentregistratie verschijnt alleen na een expliciete keuze (link of keuzelijst),
+    # of wanneer de student zelf nog geen registratie heeft.
     selected_registration = next(
         (item for item in registrations if str(item.pk) == registration_id),
         next((item for item in docent_registrations if str(item.pk) == registration_id), None)
-        or (registrations[0] if registrations else None),
+        or (registrations[0] if registrations else None)
+        or (docent_registrations[0] if docent_registrations else None),
     )
     # Een geselecteerde docentregistratie is altijd alleen-lezen voor de student.
     is_docent_registration = selected_registration is not None and any(
@@ -1460,8 +1462,12 @@ def dossier(request, case_id):
         if read_only:
             messages.error(request, "Dit onderdeel bevat alleen informatie van je docent.")
             return entry_redirect(selected, None, "lijst")
-        if any(str(item.pk) == str(request.POST.get("registratie")) for item in docent_registrations):
-            # Docentregistraties zijn voor de student alleen-lezen.
+        if (
+            any(str(item.pk) == str(request.POST.get("registratie")) for item in docent_registrations)
+            and action not in {"new", "copy_to_new"}
+        ):
+            # Docentregistraties zijn voor de student alleen-lezen; alleen een
+            # (kopie van een) nieuwe eigen registratie aanmaken mag wel.
             messages.error(request, "De registratie van de docent kan niet worden bewerkt.")
             return entry_redirect(selected, None, "invoer")
         if student_case.locked:
@@ -1474,7 +1480,10 @@ def dossier(request, case_id):
             source = None
             if action == "copy_to_new":
                 source = next(
-                    (item for item in selected.responses if str(item.pk) == request.POST.get("registratie")),
+                    (
+                        item for item in list(selected.responses) + list(selected.docent)
+                        if str(item.pk) == request.POST.get("registratie")
+                    ),
                     None,
                 )
                 if source is None:
