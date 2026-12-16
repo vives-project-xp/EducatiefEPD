@@ -2,7 +2,7 @@ import json
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, connection
 from django.core.exceptions import SuspiciousOperation
-from django.test import TestCase, override_settings
+from django.test import RequestFactory, TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
@@ -29,10 +29,11 @@ from dossier.models import (
     Profile,
     StudentCase,
     TeachingGroup,
+    UnseenModuleChange,
 )
 from dossier.auth import EpdOIDCAuthenticationBackend
 from dossier.services import (
-    build_sidebar_structure, copy_template_to_case, create_case_structure,
+    audit, build_sidebar_structure, copy_template_to_case, create_case_structure,
     ensure_default_templates, new_base_registration, new_registration,
     start_student_case,
 )
@@ -107,6 +108,56 @@ class EpdWorkflowTests(TestCase):
         self.assertLess(
             response.content.find(b"A-casus"),
             response.content.find(b"Testcasus"),
+        )
+
+    def test_module_change_dot_clears_only_when_student_opens_that_module(self):
+        self.case.publish()
+        self.case.save()
+        student_case, _ = start_student_case(self.case, self.student)
+        modules = list(self.case.modules.all()[:2])
+        request = RequestFactory().get("/")
+        request.user = self.teacher
+
+        audit(request, "module.updated", modules[0])
+
+        self.assertTrue(
+            UnseenModuleChange.objects.filter(
+                student_case=student_case, module=modules[0]
+            ).exists()
+        )
+        self.assertFalse(
+            UnseenModuleChange.objects.filter(
+                student_case=student_case, module=modules[1]
+            ).exists()
+        )
+
+        self.client.force_login(self.student)
+        url = reverse("dossier:dossier", args=[self.case.id])
+        default_module_page = self.client.get(url)
+        self.assertEqual(default_module_page.status_code, 200)
+        self.assertContains(default_module_page, "De docent heeft dit onderdeel gewijzigd")
+        self.assertTrue(
+            UnseenModuleChange.objects.filter(
+                student_case=student_case, module=modules[0]
+            ).exists()
+        )
+
+        other_module_page = self.client.get(url, {"module": str(modules[1].id)})
+        self.assertEqual(other_module_page.status_code, 200)
+        self.assertContains(other_module_page, "De docent heeft dit onderdeel gewijzigd")
+        self.assertTrue(
+            UnseenModuleChange.objects.filter(
+                student_case=student_case, module=modules[0]
+            ).exists()
+        )
+
+        changed_module_page = self.client.get(url, {"module": str(modules[0].id)})
+        self.assertEqual(changed_module_page.status_code, 200)
+        self.assertNotContains(changed_module_page, "De docent heeft dit onderdeel gewijzigd")
+        self.assertFalse(
+            UnseenModuleChange.objects.filter(
+                student_case=student_case, module=modules[0]
+            ).exists()
         )
 
     def test_oidc_failure_page_is_accessible_and_forbidden(self):

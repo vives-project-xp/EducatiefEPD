@@ -79,6 +79,16 @@ def patient_image_path(instance, filename):
     extension = Path(filename).suffix.lower()
     return f"images/{uuid.uuid4().hex}{extension}"
 
+
+def age_from_birth_date(birth_date):
+    if not birth_date:
+        return None
+    today = timezone.localdate()
+    return today.year - birth_date.year - (
+        (today.month, today.day) < (birth_date.month, birth_date.day)
+    )
+
+
 class Patient(models.Model):
     class Gender(models.TextChoices):
         FEMALE = "female", "Vrouw"
@@ -116,6 +126,16 @@ class Patient(models.Model):
     @property
     def image_url(self):
         return self.image_upload.url if self.image_upload else self.image
+
+    @property
+    def age(self):
+        return age_from_birth_date(self.birth_date)
+
+    @property
+    def patient_gender_label(self):
+        if self.gender and self.gender != self.Gender.UNKNOWN:
+            return self.get_gender_display()
+        return ""
 
 
 class Case(models.Model):
@@ -634,6 +654,8 @@ class StudentCase(models.Model):
     patient_name = models.CharField(max_length=120, blank=True)
     patient_reference = models.CharField(max_length=40, blank=True)
     patient_image = models.CharField(max_length=240, blank=True)
+    patient_gender = models.CharField(max_length=20, blank=True)
+    patient_birth_date = models.DateField(null=True, blank=True)
     has_unseen_case_changes = models.BooleanField(default=False)
     started_at = models.DateTimeField(auto_now_add=True)
     submitted_at = models.DateTimeField(null=True, blank=True)
@@ -667,6 +689,10 @@ class StudentCase(models.Model):
         return self.status in {self.Status.SUBMITTED, self.Status.REVIEWED}
 
     @property
+    def patient_age(self):
+        return age_from_birth_date(self.patient_birth_date)
+
+    @property
     def is_group(self):
         return self.work_group_id is not None
 
@@ -694,6 +720,47 @@ class StudentCase(models.Model):
 
     def __str__(self):
         return f"{self.owner_name} - {self.case_title or self.case}"
+
+
+class UnseenModuleChange(models.Model):
+    student_case = models.ForeignKey(
+        StudentCase, on_delete=models.CASCADE, related_name="unseen_module_changes"
+    )
+    module = models.ForeignKey(
+        Module, on_delete=models.CASCADE, related_name="unseen_student_changes"
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["student_case", "module"], name="unique_unseen_module_change"
+            ),
+        ]
+
+
+class UnseenFunctionChange(models.Model):
+    """Bijhouden welke student een door de docent gewijzigde functie nog niet heeft geopend."""
+
+    class ChangeType(models.TextChoices):
+        ADDED = "added", "Toegevoegd"
+        CHANGED = "changed", "Gewijzigd"
+
+    student_case = models.ForeignKey(
+        StudentCase, on_delete=models.CASCADE, related_name="unseen_function_changes"
+    )
+    snapshot = models.ForeignKey(
+        CaseFunctionSnapshot, on_delete=models.CASCADE, related_name="unseen_student_changes"
+    )
+    change_type = models.CharField(
+        max_length=8, choices=ChangeType.choices, default=ChangeType.CHANGED
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["student_case", "snapshot"], name="unique_unseen_function_change"
+            ),
+        ]
 
 
 class AssignmentSubmission(models.Model):

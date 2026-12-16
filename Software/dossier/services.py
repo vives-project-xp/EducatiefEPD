@@ -25,7 +25,10 @@ from .models import (
     Module,
     ModuleField,
     ModuleResponse,
+    Patient,
     StudentCase,
+    UnseenFunctionChange,
+    UnseenModuleChange,
 )
 from .matrix import legacy_definition
 
@@ -64,6 +67,50 @@ def client_ip(request):
     return (forwarded.split(",")[0].strip() if forwarded else request.META.get("REMOTE_ADDR")) or None
 
 
+def mark_student_case_changes(case, modules=(), *, added_functions=False):
+    if case.status != Case.Status.PUBLISHED:
+        return
+
+    student_case_ids = list(
+        StudentCase.objects.filter(case=case).values_list("pk", flat=True)
+    )
+    if not student_case_ids:
+        return
+
+    StudentCase.objects.filter(pk__in=student_case_ids).update(
+        has_unseen_case_changes=True
+    )
+    modules = list(modules)
+    UnseenModuleChange.objects.bulk_create(
+        [
+            UnseenModuleChange(student_case_id=student_case_id, module=module)
+            for student_case_id in student_case_ids
+            for module in modules
+        ],
+        ignore_conflicts=True,
+    )
+    if added_functions:
+        snapshot_ids = [
+            snapshot_id
+            for module in modules
+            for snapshot_id in module.function_snapshots.filter(active=True).values_list(
+                "pk", flat=True
+            )
+        ]
+        UnseenFunctionChange.objects.bulk_create(
+            [
+                UnseenFunctionChange(
+                    student_case_id=student_case_id,
+                    snapshot_id=snapshot_id,
+                    change_type=UnseenFunctionChange.ChangeType.ADDED,
+                )
+                for student_case_id in student_case_ids
+                for snapshot_id in snapshot_ids
+            ],
+            ignore_conflicts=True,
+        )
+
+
 def audit(request, action, target, **details):
     AuditEvent.objects.create(
         actor=request.user if request.user.is_authenticated else None,
@@ -78,14 +125,20 @@ def audit(request, action, target, **details):
     if action.startswith("assignment.") and not isinstance(target, Assignment):
         return
 
+    module = target if isinstance(target, Module) else getattr(target, "module", None)
     case = target if isinstance(target, Case) else getattr(target, "case", None)
     if case is None:
-        module = getattr(target, "module", None)
         case = getattr(module, "case", None)
     if case is None and action == "case.dossier_added":
         case = Case.objects.filter(pk=details.get("case_id")).first()
-    if case and case.status == Case.Status.PUBLISHED:
-        StudentCase.objects.filter(case=case).update(has_unseen_case_changes=True)
+    if case:
+        mark_student_case_changes(
+            case,
+            [module] if module is not None else (),
+            added_functions=(
+                module is not None and action in {"case.template_added", "module.created"}
+            ),
+        )
 
 
 def legacy_schema(module):
@@ -492,13 +545,21 @@ def registration_is_empty(response):
 @transaction.atomic
 def case_detail_values(case):
     """De casusgegevens die een studentversie als eigen kopie toont."""
+    patient = case.patient
+    gender = (
+        patient.get_gender_display()
+        if patient.gender and patient.gender != Patient.Gender.UNKNOWN
+        else ""
+    )
     return {
         "case_title": case.title,
         "course": case.course,
         "introduction": case.introduction,
-        "patient_name": case.patient.name,
-        "patient_reference": case.patient.reference,
-        "patient_image": case.patient.image.url if case.patient.image else "",
+        "patient_name": patient.name,
+        "patient_reference": patient.reference,
+        "patient_image": patient.image.url if patient.image else "",
+        "patient_gender": gender,
+        "patient_birth_date": patient.birth_date,
     }
 
 
@@ -708,6 +769,9 @@ def initialize_student_case(student_case, case):
     student_case.patient_name = case.patient.name
     student_case.patient_reference = case.patient.reference
     student_case.patient_image = case.patient.image.url if case.patient.image else ""
+    values = case_detail_values(case)
+    student_case.patient_gender = values["patient_gender"]
+    student_case.patient_birth_date = values["patient_birth_date"]
     student_case.save()
 
     for assignment in case.assignments.all():
@@ -1046,6 +1110,10 @@ def synchronize_template_function_snapshots(template, module):
     )
     existing_function_ids = set()
     inactive_by_function_id = {}
+    # Bolletjes per functie: inhoudelijk gewijzigde en (nieuwe of teruggekomen)
+    # toegevoegde snapshots, voor elke student van een gepubliceerde casus.
+    changed_snapshot_ids = []
+    reactivated_snapshot_ids = []
 
     for snapshot in active_snapshots:
         source_function_id = snapshot.source_function_id
@@ -1083,6 +1151,10 @@ def synchronize_template_function_snapshots(template, module):
                 changed_fields.add(name)
         if changed_fields:
             snapshot.save(update_fields=sorted(changed_fields))
+            if changed_fields & {"title", "kind", "definition"}:
+                # Inhoudswijziging (niet alleen een andere volgorde): de student
+                # krijgt een bolletje bij precies deze functie.
+                changed_snapshot_ids.append(snapshot.pk)
 
     for snapshot in all_snapshots:
         if not snapshot.active and snapshot.source_function_id is not None:
@@ -1106,10 +1178,52 @@ def synchronize_template_function_snapshots(template, module):
             reusable.active = True
             reusable.position = link.position
             reusable.save(update_fields=["active", "position"])
+            reactivated_snapshot_ids.append(reusable.pk)
         else:
             new_snapshots.append(CaseFunctionSnapshot(module=module, **values))
 
+    new_function_ids = [snapshot.source_function_id for snapshot in new_snapshots]
     CaseFunctionSnapshot.objects.bulk_create(new_snapshots)
+    if new_function_ids:
+        new_snapshot_ids = CaseFunctionSnapshot.objects.filter(
+            module=module,
+            active=True,
+            source_function_id__in=new_function_ids,
+        ).values_list("pk", flat=True)
+    else:
+        new_snapshot_ids = ()
+    added_snapshot_ids = reactivated_snapshot_ids + list(new_snapshot_ids)
+
+    # Bolletje per nieuwe of gewijzigde functie, voor elke studentversie van een
+    # gepubliceerde casus. Een verwijderde functie verdwijkt uit de zijbalk; het
+    # bolletje op het onderdeel zelf (UnseenModuleChange) meldt dan die wijziging.
+    if module.case.status == Case.Status.PUBLISHED and (
+        changed_snapshot_ids or added_snapshot_ids
+    ):
+        changes = (
+            [
+                (snapshot_id, UnseenFunctionChange.ChangeType.CHANGED)
+                for snapshot_id in changed_snapshot_ids
+            ]
+            + [
+                (snapshot_id, UnseenFunctionChange.ChangeType.ADDED)
+                for snapshot_id in added_snapshot_ids
+            ]
+        )
+        UnseenFunctionChange.objects.bulk_create(
+            [
+                UnseenFunctionChange(
+                    student_case_id=student_case_id,
+                    snapshot_id=snapshot_id,
+                    change_type=change_type,
+                )
+                for student_case_id in StudentCase.objects.filter(
+                    case=module.case
+                ).values_list("id", flat=True)
+                for snapshot_id, change_type in changes
+            ],
+            ignore_conflicts=True,
+        )
 
 
 @transaction.atomic
@@ -1185,6 +1299,7 @@ def synchronize_dossier_additions_to_cases(dossier, previous_template_ids, *, ow
                 module.configuration = configuration
                 module.save(update_fields=["configuration"])
         added_to_case = 0
+        added_modules = []
         for entry in added_entries:
             existing_module = case.modules.filter(source_template=entry.template).first()
             if existing_module:
@@ -1200,12 +1315,16 @@ def synchronize_dossier_additions_to_cases(dossier, previous_template_ids, *, ow
                     ])
                 continue
             # De eigenaar voegde het onderdeel zelf toe: de kopie volgt meteen de
-            # actuele bibliotheekversie, dus er volgt geen wijzigingsvenster.
-            copy_template_to_case(entry.template, case, source_dossier=dossier)
+            # actuele bibliotheekversie, dus er volgt geen wijzigingsvenster. Wel
+            # krijgt iedere bestaande studentversie een bolletje op dit onderdeel.
+            added_modules.append(
+                copy_template_to_case(entry.template, case, source_dossier=dossier)
+            )
             added_to_case += 1
         if added_to_case:
             result.added_modules += added_to_case
             result.changed_cases.append(case)
+            mark_student_case_changes(case, added_modules, added_functions=True)
 
         modules_by_template = {
             module.source_template_id: module
