@@ -35,6 +35,20 @@
     <div class="messages" aria-live="polite">
       {% for message in messages %}<p class="message {{ message.tags }}">{{ message }}</p>{% endfor %}
     </div>
+    <script>
+      // Meldingen niet eindeloos in beeld laten: na enkele seconden uitfaden,
+      // of direct verwijderen bij klikken.
+      document.querySelectorAll(".messages .message").forEach((melding) => {
+        const verwijderen = () => {
+          melding.addEventListener("transitionend", () => melding.remove(), { once: true });
+          melding.classList.add("message-fade");
+          setTimeout(() => melding.remove(), 700); // vangnet zonder transitionend
+        };
+        melding.style.cursor = "pointer";
+        melding.addEventListener("click", verwijderen);
+        setTimeout(verwijderen, 4000);
+      });
+    </script>
   {% endif %}
   {% block content %}{% endblock %}
 </body>

@@ -36,7 +36,7 @@
     {% if field.errors %}<ul class="errorlist danger" id="errors_{{ field.key }}" role="alert">{% for error in field.errors %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}
   </div>
 {% endfor %}
-{% if not locked and answerable_fields %}
+{% if not locked and answerable_fields and inline_save != False %}
   <button class="primary button" type="button" data-form-save disabled>Bewaren</button>
   <p class="epd-save-status" role="status" aria-live="polite"></p>
 {% endif %}
