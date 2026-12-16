@@ -183,9 +183,18 @@ class StudentDossierTests(TestCase):
         for view in ("lijst", "invoer"):
             with self.subTest(weergave=view):
                 page = self.client.get(self.url, {"module": self.form_module.id, "weergave": view})
-                self.assertIsNone(page.context["selected_registration"])
-                self.assertContains(page, "Nog geen registraties voor dit onderdeel")
+                # Zelf nog geen registratie: de gepubliceerde docentregistratie
+                # wordt standaard getoond, maar de instructies blijven zichtbaar.
+                docent = ModuleResponse.objects.get(
+                    module=self.form_module, student_case__isnull=True,
+                )
+                self.assertEqual(page.context["selected_registration"].pk, docent.pk)
                 self.assertContains(page, instructions, count=1, html=True)
+                if view == "lijst":
+                    self.assertContains(page, "Nog geen registraties voor dit onderdeel")
+                else:
+                    # In invoer toont de lijst van de docentregistratie zelf.
+                    self.assertContains(page, "Voorinvulling docent")
         # Met een registratie staan de instructies één keer boven het formulier.
         self.post(self.form_module, "new")
         page = self.client.get(self.url, {"module": self.form_module.id, "weergave": "invoer"})
