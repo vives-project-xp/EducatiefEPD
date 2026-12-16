@@ -242,6 +242,12 @@ body {
   overflow-wrap: anywhere;
 }
 
+.patient-meta .patient-name {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
 .course {
   display: flex;
   align-items: center;

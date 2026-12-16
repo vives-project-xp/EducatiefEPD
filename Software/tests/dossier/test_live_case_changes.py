@@ -183,7 +183,7 @@ class LiveCaseChangesTests(TestCase):
         self.assertContains(page, "Livecasus herwerkt")
         self.assertContains(page, "Nieuwe casusinformatie")
 
-    def test_patient_gender_and_age_are_shown_to_students(self):
+    def test_patient_gender_and_birth_date_are_shown_to_students(self):
         response = self.client.post(
             reverse("dossier:teacher_case_edit", args=[self.case.id]),
             self.case_edit_data(**{
@@ -196,16 +196,16 @@ class LiveCaseChangesTests(TestCase):
         self.active.refresh_from_db()
         self.assertEqual(self.active.patient_gender, "Vrouw")
         self.assertEqual(self.active.patient_birth_date, datetime.date(1995, 4, 10))
-        today = timezone.localdate()
-        expected_age = today.year - 1995 - ((today.month, today.day) < (4, 10))
-        self.assertEqual(self.active.patient_age, expected_age)
 
         self.client.logout()
         self.client.login(username="live-student", password="testpass")
         page = self.client.get(self.case_url)
         self.assertContains(page, "Vrouw")
-        self.assertContains(page, f"{expected_age} jaar")
-        self.assertContains(self.client.get(reverse("dossier:home")), "Vrouw")
+        self.assertContains(page, "10-04-1995")
+        self.assertContains(page, "patient-name")
+        home = self.client.get(reverse("dossier:home"))
+        self.assertContains(home, "Vrouw")
+        self.assertContains(home, "10-04-1995")
 
     def test_draft_case_changes_wait_for_publication(self):
         self.case.move_to_draft()
