@@ -24,7 +24,6 @@
     </div>
     <form class="filter-bar" method="get" id="dossier-filter">
       <input type="hidden" name="q" value="{{ query }}">
-      <input type="hidden" name="category" value="{{ category_filter }}">
       <input type="hidden" name="education" value="{{ education_filter }}">
       <input type="hidden" name="theme" value="{{ theme_filter }}">
       <input name="dossier_q" value="{{ dossier_query }}" placeholder="Zoek dossiersjabloon" aria-label="Zoek dossiersjabloon">
@@ -101,12 +100,6 @@
         <input name="q" value="{{ query }}" placeholder="Zoek onderdeel" aria-label="Zoek onderdeel">
         <input name="education" value="{{ education_filter }}" placeholder="Opleiding" aria-label="Filter onderdelen op opleiding">
         <input name="theme" value="{{ theme_filter }}" placeholder="Thema" aria-label="Filter onderdelen op thema">
-        <select name="category" aria-label="Categorie">
-          <option value="">Alle categorieën</option>
-          {% for value,label in categories %}
-          <option value="{{ value }}" {% if category_filter == value %}selected{% endif %}>{{ label }}</option>
-          {% endfor %}
-        </select>
         <button class="outline button">Onderdelen filteren</button>
       </form>
       <div class="library-grid">
