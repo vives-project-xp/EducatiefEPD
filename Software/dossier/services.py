@@ -1273,7 +1273,7 @@ ALLOWED_TAGS = {"p", "br", "strong", "em", "u", "ul", "ol", "li", "h1", "h2", "h
 # Alleen tekst- en markeerkleur uit TinyMCE (forecolor/backcolor) blijven
 # behouden, zodat docenten correcties kunnen kleuren. Andere CSS (position,
 # url(...), ...) wordt verwijderd.
-ALLOWED_STYLE_PROPERTIES = {"color", "background-color"}
+ALLOWED_STYLE_PROPERTIES = {"color", "background-color", "text-decoration"}
 ALLOWED_ATTRIBUTES = {"a": {"href"}, "img": {"src", "alt"}, "span": {"style"}}
 ALLOWED_URL_SCHEMES = {"http", "https", "mailto", "data"}
 # data: mag alleen in afbeeldingen (TinyMCE base64), nooit in een hyperlink.

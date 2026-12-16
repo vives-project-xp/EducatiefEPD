@@ -11,10 +11,11 @@ const richTextConfig = {
   statusbar: false,
   promotion: false,
   resize: true,
+  min_height: 240,
   max_height: 380,
   plugins: 'lists link table image autoresize',
   autoresize_bottom_margin: 10,
-  toolbar: 'undo redo | blocks bold italic forecolor backcolor bullist numlist newdocument | image | importdocx exportdocx',
+  toolbar: 'undo redo | blocks bold italic underline forecolor backcolor bullist numlist image | importdocx exportdocx newdocument',
   color_cols: 5,
   // Eén afbeeldingknop: het venster van TinyMCE met een tabblad "Upload" (en alt-tekst).
   image_uploadtab: true,
