@@ -25,7 +25,7 @@ from dossier.models import (
     StudentCase,
     TeachingGroup,
 )
-from dossier.services import new_registration, start_student_case
+from dossier.services import module_schema, new_registration, start_student_case
 
 STATIC = Path(__file__).resolve().parents[2] / "static"
 case_information_migration = importlib.import_module("dossier.migrations.0025_casusinformatie")
@@ -116,13 +116,21 @@ class StudentDossierTests(TestCase):
         group = TeachingGroup.objects.create(name="TR-groep", education=cls.education, teacher=cls.teacher)
         group.members.add(cls.student, cls.other)
         cls.case.allowed_groups.add(group)
-        # Invulmodule met voorinvulling van de docent.
+        # Invulmodule met voorinvulling van de docent: een gepubliceerde
+        # basisregistratie (registratie zonder studentcasus).
         cls.form_module = Module.objects.create(
-            case=cls.case, title="Anamnese", position=0, base_data={"reden": "Voorinvulling docent"},
+            case=cls.case, title="Anamnese", position=0,
         )
         ModuleField.objects.create(
             module=cls.form_module, key="reden", label="Reden", field_type="long_text", position=0,
         )
+        docent_registratie = ModuleResponse(
+            module=cls.form_module, student_case=None, created_by=cls.teacher,
+            status=ModuleResponse.Status.PUBLISHED, data={"reden": "Voorinvulling docent"},
+        )
+        docent_registratie.hydrate_from_source()
+        docent_registratie.schema = module_schema(cls.form_module)
+        docent_registratie.save()
         # Alleen informatie: instructies zonder invulvelden.
         cls.info_module = Module.objects.create(
             case=cls.case, title="Afdelingsinfo", position=1,
@@ -178,9 +186,18 @@ class StudentDossierTests(TestCase):
         for view in ("lijst", "invoer"):
             with self.subTest(weergave=view):
                 page = self.client.get(self.url, {"module": self.form_module.id, "weergave": view})
-                self.assertIsNone(page.context["selected_registration"])
-                self.assertContains(page, "Nog geen registraties voor dit onderdeel")
+                # Zelf nog geen registratie: de gepubliceerde docentregistratie
+                # wordt standaard getoond, maar de instructies blijven zichtbaar.
+                docent = ModuleResponse.objects.get(
+                    module=self.form_module, student_case__isnull=True,
+                )
+                self.assertEqual(page.context["selected_registration"].pk, docent.pk)
                 self.assertContains(page, instructions, count=1, html=True)
+                if view == "lijst":
+                    self.assertContains(page, "Nog geen registraties voor dit onderdeel")
+                else:
+                    # In invoer toont de lijst van de docentregistratie zelf.
+                    self.assertContains(page, "Voorinvulling docent")
         # Met een registratie staan de instructies één keer boven het formulier.
         self.post(self.form_module, "new")
         page = self.client.get(self.url, {"module": self.form_module.id, "weergave": "invoer"})

@@ -11,7 +11,7 @@ from dossier.models import (
     Assignment, AssignmentSubmission, AuditEvent, Case, CaseFunctionSnapshot, Education, Module,
     ModuleField, ModuleResponse, Patient, Profile, StudentCase, TeachingGroup,
 )
-from dossier.services import new_registration, start_student_case
+from dossier.services import module_schema, new_registration, start_student_case
 
 
 @override_settings(SECURE_SSL_REDIRECT=False)
@@ -65,18 +65,38 @@ class ModuleWorkflowTests(TestCase):
             "observations": [{"timestamp": "2026-10-15T10:30", "value": "Rustig", "note": "Controle"}],
         }
 
-    def form_data(self, **changes):
+    def base_registration(self):
+        """De-docent-basisregistratie van het moduleonderdeel; aangemaakt als ze
+        nog niet bestaat (in het scherm gebeurt dat automatisch bij het openen)."""
+        registration = self.module.responses.filter(student_case__isnull=True).order_by("created_at").first()
+        if registration is None:
+            registration = ModuleResponse.objects.create(
+                module=self.module, student_case=None, created_by=self.teacher,
+                schema=module_schema(self.module),
+            )
+        return registration
+
+    def form_data(self, registration=None, **changes):
+        registration = registration or getattr(self, "_target_record", None) or self.response
         payload = {f"field_{key}": value for key, value in self.complete_data().items() if key not in {"matrix", "observations"}}
         payload.update({f"field_matrix_{key}": value for key, value in self.complete_data()["matrix"].items()})
-        payload.update({"module": self.module.pk, "registratie": self.response.pk, "action": "save"})
+        payload.update({"module": self.module.pk, "registratie": (registration or self.response).pk, "action": "save"})
         payload.update(changes)
         return payload
 
     def target(self, role):
         self.client.force_login(self.teacher if role == "teacher" else self.student)
         if role == "teacher":
-            return reverse("dossier:teacher_module", args=[self.case.pk, self.module.pk]), self.module, "base_data"
-        return self.dossier_url, self.response, "data"
+            record = self.base_registration()
+        else:
+            record = self.response
+        # form_data() gebruikt laatst gekozen registratie als standaardkeuze.
+        self._target_record = record
+        url = (
+            reverse("dossier:teacher_module", args=[self.case.pk, self.module.pk])
+            if role == "teacher" else self.dossier_url
+        )
+        return url, record, "data"
 
     def save_response(self, data):
         self.response.data = data
@@ -96,7 +116,8 @@ class ModuleWorkflowTests(TestCase):
                 record.save()
                 self.client.force_login(self.teacher if role == "teacher" else self.student)
                 payload = {
-                    "module_id": record.pk,
+                    "module_id": self.module.pk,
+                    "registration_id": record.pk,
                     "function_id": None,
                     "form_key": "module",
                     "answers": {
@@ -150,8 +171,10 @@ class ModuleWorkflowTests(TestCase):
         self.assertEqual(result.status_code, 403)
 
     def test_registration_lifecycle_preserves_source_data_and_published_lock(self):
-        self.module.base_data = {"text": "Voorinvulling"}
-        self.module.save(update_fields=["base_data"])
+        basis = self.base_registration()
+        basis.data = {"text": "Voorinvulling"}
+        basis.status = ModuleResponse.Status.PUBLISHED
+        basis.save(update_fields=["data", "status"])
         self.client.force_login(self.student)
         result = self.client.post(self.dossier_url, {
             "module": self.module.pk,
@@ -200,7 +223,7 @@ class ModuleWorkflowTests(TestCase):
         for role in ("student", "teacher"):
             with self.subTest(role=role):
                 url, record, attribute = self.target(role)
-                result = self.client.post(url, {"module": self.module.pk, "registratie": self.response.pk, "field_text": "Alvast bewaard", "action": "save"})
+                result = self.client.post(url, {"module": self.module.pk, "registratie": record.pk, "field_text": "Alvast bewaard", "action": "save"})
                 self.assertEqual(result.status_code, 302)
                 record.refresh_from_db()
                 self.assertEqual(getattr(record, attribute)["text"], "Alvast bewaard")
@@ -547,8 +570,10 @@ class ModuleWorkflowTests(TestCase):
         self.assertEqual(self.response.data, {})
 
     def test_case_edits_reach_started_student_without_overwriting_student_answers(self):
-        url, _, _ = self.target("teacher")
-        self.client.post(url, self.form_data(field_text="Nieuwe voorinvulling"))
+        url, basis, _ = self.target("teacher")
+        self.client.post(url, self.form_data(field_text="Nieuwe voorinvulling", action="publish"))
+        basis.refresh_from_db()
+        self.assertEqual(basis.status, ModuleResponse.Status.PUBLISHED)
         self.response.data = {"text": "Studentantwoord"}
         self.response.save(update_fields=["data", "updated_at"])
 

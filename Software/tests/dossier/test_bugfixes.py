@@ -10,7 +10,7 @@ from django.urls import NoReverseMatch, reverse
 from dossier.models import (
     Case, Education, FunctionDefinition, LibraryField, LibraryTemplate,
     LibraryTemplateFunction, ManagedForm, ManagedQuestion, Module, ModuleField,
-    Patient, Profile, TeachingGroup,
+    ModuleResponse, Patient, Profile, TeachingGroup,
 )
 from dossier.services import (
     STUDENT_BASE_DATA_VERSION, copy_template_to_case, new_registration,
@@ -125,6 +125,8 @@ class BaseDataPopupTests(BugfixTestBase):
         return copy_template_to_case(template, self.case)
 
     def test_base_data_change_without_registrations_does_not_prompt(self):
+        # Een bewaarde basisregistratie is nog geen voorinvulling: zonder
+        # publiceren blijft de versievlag op de casus uit.
         module = self.make_module()
         start_student_case(self.case, self.student)  # actieve student, geen registratie
         self.client.force_login(self.teacher)
@@ -132,29 +134,32 @@ class BaseDataPopupTests(BugfixTestBase):
         result = self.client.post(module_url, {
             "field_notitie": "Nieuwe voorinvulling", "action": "save",
         })
-        self.assertRedirects(result, module_url, fetch_redirect_response=False)
+        registratie = ModuleResponse.objects.get(module=module, student_case__isnull=True)
+        self.assertRedirects(
+            result, f"{module_url}?registratie={registratie.pk}", fetch_redirect_response=False
+        )
+        self.assertEqual(registratie.data, {"notitie": "Nieuwe voorinvulling"})
+        self.assertEqual(registratie.status, ModuleResponse.Status.CONCEPT)
         module.refresh_from_db()
-        self.assertEqual(module.base_data, {"notitie": "Nieuwe voorinvulling"})
+        self.assertEqual(module.base_data, {})
         self.assertNotIn(STUDENT_BASE_DATA_VERSION, module.configuration)
-        page = self.client.get(module_url)
-        self.assertContains(page, "Nieuwe studenten starten met deze gegevens")
         case_page = self.client.get(reverse("dossier:teacher_case", args=[self.case.pk]))
         self.assertNotContains(case_page, "Voorinvulling aangepast")
 
     def test_base_data_change_with_registrations_still_prompts(self):
+        # Publiceren met een actieve studentverhogt de versievlag, zodat de
+        # casus de keuzepopup "Voorinvulling aangepast" toont.
         module = self.make_module()
-        student_case, _ = start_student_case(self.case, self.student)
-        new_registration(student_case, module, author=self.student)
+        start_student_case(self.case, self.student)
         self.client.force_login(self.teacher)
         module_url = reverse("dossier:teacher_module", args=[self.case.pk, module.pk])
         result = self.client.post(module_url, {
-            "field_notitie": "Nieuwe voorinvulling", "action": "save",
+            "field_notitie": "Nieuwe voorinvulling", "action": "publish",
         })
         self.assertRedirects(
             result, reverse("dossier:teacher_case", args=[self.case.pk])
         )
         module.refresh_from_db()
-        self.assertEqual(module.base_data, {"notitie": "Nieuwe voorinvulling"})
         self.assertEqual(module.configuration[STUDENT_BASE_DATA_VERSION], 1)
         case_page = self.client.get(reverse("dossier:teacher_case", args=[self.case.pk]))
         self.assertContains(case_page, "Voorinvulling aangepast")
