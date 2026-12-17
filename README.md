@@ -214,7 +214,7 @@ beschrijving van alle mappen staat in
 | <img src="https://github.com/simonheja.png" width="64" alt="Simon Moyaert"> | Simon Moyaert | Ontwikkelaar |
 
 
-<img src="./media/Afbeeldingen/Poster P.E. Educatief EPD.png">
+<img src="./media/Afbeeldingen/Poster P.E. Educatief EPD_v2.png">
 
 
 
