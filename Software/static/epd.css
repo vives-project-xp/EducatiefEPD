@@ -363,7 +363,7 @@ body {
 }
 
 .viewer-header {
-  height: 105px;
+  min-height: 105px;
   padding: 27px 20px;
   display: flex;
   justify-content: space-between;
@@ -841,7 +841,7 @@ body {
   }
 
   .viewer-header {
-    height: 78px;
+    min-height: 78px;
     padding: 18px 14px;
   }
 
